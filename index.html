@@ -1,0 +1,1996 @@
+å<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>好布牛选 · 服务管理 › 服务列表</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'sans-serif'],
+        },
+      },
+    },
+  };
+</script>
+<style>
+  :root { color-scheme: light; }
+  html, body { min-height: 100%; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes popIn { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes sheetIn { from { transform: translateX(30px); opacity: .6; } to { transform: none; opacity: 1; } }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+  .anim-fade { animation: fadeIn .15s ease-out both; }
+  .anim-pop { animation: popIn .16s ease-out both; }
+  .anim-sheet { animation: sheetIn .22s cubic-bezier(.16, 1, .3, 1) both; }
+  .anim-toast { animation: toastIn .18s ease-out both; }
+  .service-rich { font-size: 12px; line-height: 1.9; color: #27272a; }
+  .service-rich h3 { margin: 10px 0 4px; font-size: 13px; font-weight: 600; color: #18181b; }
+  .service-rich p { margin: 4px 0 8px; color: #52525b; }
+  .service-rich ul, .service-rich ol { margin: 4px 0 8px; padding-left: 18px; color: #52525b; }
+  .service-rich ul { list-style: disc; }
+  .service-rich ol { list-style: decimal; }
+  .service-rich li { margin: 2px 0; }
+  .service-rich li::marker { color: #a1a1aa; }
+  .service-rich li strong, .service-rich p strong { color: #18181b; font-weight: 600; }
+  .service-rich img { display: block; max-width: 100%; height: auto; margin: 8px 0; border: 1px solid #e4e4e7; border-radius: 6px; }
+  .rt-editor:empty:before { content: attr(data-placeholder); color: #a1a1aa; pointer-events: none; }
+  .rt-editor:focus { outline: none; }
+  input[type="date"]::-webkit-calendar-picker-indicator { opacity: .45; cursor: pointer; }
+  .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+  .thin-scroll::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 999px; }
+</style>
+</head>
+<body class="bg-zinc-50 font-sans text-zinc-900 antialiased">
+<div id="root">
+  <div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#71717a;font-size:13px">正在加载原型…</div>
+</div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script>
+  // @babel/standalone 8.x 默认使用 automatic JSX runtime（会生成 import，浏览器内联脚本无法执行）
+  // 这里显式注册 classic runtime 预设，保证纯浏览器环境可直接运行
+  Babel.registerPreset('react-classic', {
+    presets: [[Babel.availablePresets['react'], { runtime: 'classic' }]],
+  });
+</script>
+
+<script type="text/babel" data-presets="react-classic">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+/* ============================================================
+ * 0. 基础工具
+ * ============================================================ */
+const cx = (...args) => args.filter(Boolean).join(' ');
+
+const formatMoney = (price) => '¥' + new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price);
+const formatPercent = (rate) => Number(rate).toFixed(2) + '%';
+const formatFileSize = (size) => size >= 1024 * 1024 ? (size / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB';
+const skuLine = (service) => service.specName + ' · ' + service.quantity + service.unit;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+function vendorNowText() {
+  const d = new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+const compactDate = (date) => date.getFullYear() + pad2(date.getMonth() + 1) + pad2(date.getDate());
+
+function nextVendorCode(existing, nowText) {
+  const prefix = 'VS' + nowText.slice(0, 10).replace(/-/g, '');
+  let max = 0;
+  existing.forEach((s) => {
+    if (s.code.indexOf(prefix) === 0) {
+      const n = parseInt(s.code.slice(prefix.length), 10);
+      if (!isNaN(n) && n > max) max = n;
+    }
+  });
+  return prefix + String(max + 1).padStart(4, '0');
+}
+
+function svgDataUrl(width, height, background, glyph, subtitle) {
+  const sub = subtitle || '';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '">' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + background + '"/><stop offset="1" stop-color="#0f172a" stop-opacity="0.66"/></linearGradient></defs>' +
+    '<rect width="100%" height="100%" fill="url(#g)"/>' +
+    '<text x="50%" y="' + (sub ? '46%' : '58%') + '" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="' + Math.round(Math.min(width, height) * 0.36) + '" font-weight="700" fill="#ffffff">' + glyph + '</text>' +
+    (sub ? '<text x="50%" y="76%" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="' + Math.round(height * 0.1) + '" fill="#ffffff" opacity="0.86">' + sub + '</text>' : '') +
+    '</svg>';
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function makeDemoPdf(title, paragraphs) {
+  const ascii = (text) => text.replace(/[^\x20-\x7e]/g, '?');
+  const lines = [ascii(title), '', ...paragraphs.map(ascii)];
+  const content = 'BT /F1 12 Tf 50 790 Td 18 TL ' + lines.map((line) => '(' + line.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)') + ') Tj T*').join(' ') + ' ET';
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+    '4 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [];
+  for (const object of objects) { offsets.push(pdf.length); pdf += object; }
+  const xref = pdf.length;
+  pdf += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n' + offsets.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  pdf += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+  return 'data:application/pdf;base64,' + btoa(pdf);
+}
+function demoAgreementDataUrl(serviceName) {
+  return makeDemoPdf('Service Agreement - ' + serviceName, [
+    'Party A: Buyer (service purchaser)',
+    'Party B: Service Provider (platform third-party vendor)',
+    '',
+    '1. Service content and delivery cycle are subject to the order snapshot.',
+    '2. The buyer must confirm delivery in the order; refunds follow platform rules.',
+    '3. Commission rate is snapshotted when the buyer places the order.',
+    '4. This PDF is generated by the prototype for preview and download demonstration.',
+  ]);
+}
+
+function downloadText(filename, text, mime) {
+  const blob = new Blob(['\ufeff' + text], { type: mime || 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function copyText(text, toast) {
+  const done = () => toast('已复制服务编码', { description: text, variant: 'success' });
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    return;
+  }
+  fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  try {
+    const input = document.createElement('textarea');
+    input.value = text;
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand('copy');
+    input.remove();
+    done();
+  } catch (e) { /* 演示环境忽略 */ }
+}
+
+/* ============================================================
+ * 1. 业务模型：服务类型 / 状态 / 校验 / 种子数据
+ * ============================================================ */
+const CATEGORIES = [
+  { id: 'CAT001', name: '渠道服务', status: 'ENABLED' },
+  { id: 'CAT002', name: '其他服务', status: 'ENABLED' },
+  { id: 'CAT003', name: '数据分析', status: 'ENABLED' },
+  { id: 'CAT004', name: '店铺经营', status: 'ENABLED' },
+  { id: 'CAT005', name: '企业服务', status: 'ENABLED' },
+  { id: 'CAT006', name: '采购协同', status: 'DISABLED' },
+  { id: 'CAT007', name: '普通企业服务', status: 'ENABLED' },
+];
+const DEFAULT_COMMISSION = { CAT001: 5, CAT002: 5, CAT003: 3, CAT004: 5, CAT005: 5, CAT006: 5, CAT007: 5 };
+const commissionRateFor = (categoryId) => (DEFAULT_COMMISSION[categoryId] != null ? DEFAULT_COMMISSION[categoryId] : 5);
+const categoryOf = (id) => CATEGORIES.find((c) => c.id === id);
+function categoryDisplay(service) {
+  const live = categoryOf(service.categoryId);
+  const name = (live && live.name) || service.categoryName || '—';
+  return { id: service.categoryId, name, disabled: !live || live.status === 'DISABLED' };
+}
+
+const STATUS_META = {
+  DRAFT: { label: '草稿', cls: 'border-zinc-200 bg-zinc-100 text-zinc-600', dot: 'bg-zinc-400' },
+  PENDING: { label: '待审核', cls: 'border-amber-200 bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
+  ON_SALE: { label: '已上架', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  REJECTED: { label: '已驳回', cls: 'border-red-200 bg-red-50 text-red-700', dot: 'bg-red-500' },
+  OFF_SALE: { label: '已下架', cls: 'border-zinc-200 bg-zinc-100 text-zinc-500', dot: 'bg-zinc-400' },
+  FORCE_OFFLINE: { label: '强制下架', cls: 'border-red-300 bg-red-100 text-red-800', dot: 'bg-red-600' },
+};
+const STATUS_ORDER = ['DRAFT', 'PENDING', 'ON_SALE', 'REJECTED', 'OFF_SALE', 'FORCE_OFFLINE'];
+const DELETABLE_STATUSES = ['DRAFT', 'REJECTED', 'OFF_SALE', 'FORCE_OFFLINE'];
+const DEFAULT_SPEC_NAME = '标准版';
+const UNIT_OPTIONS = ['次', '月', '年', '天', '项'];
+const ACTOR = '个人服务商（本人）';
+const PLATFORM_REVIEWER = '平台运营·林审核';
+const PAGE_SIZE = 10;
+
+const CONTACT_PATTERN = /(?:1[3-9]\d{9})|(?:https?:\/\/)|(?:www\.)|(?:加\s*(?:微信|vx|v\s*信))|(?:微信号)|(?:QQ\s*[:：]?\s*\d{5,})/i;
+const PROHIBITED_WORDS = ['最好', '第一', '顶级', '国家级', '绝对', '100%', '保证'];
+
+function nameViolation(value) {
+  const text = (value || '').trim();
+  if (!text) return '请填写服务名称';
+  if (text.length > 40) return '服务名称不超过 40 字';
+  if (CONTACT_PATTERN.test(text)) return '服务名称不得包含站外引流联系方式';
+  const hit = PROHIBITED_WORDS.find((word) => text.indexOf(word) >= 0);
+  if (hit) return '服务名称不得包含违规违禁词（' + hit + '）';
+  return '';
+}
+
+const sanitizeHtml = (html) => (html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+const plainTextOfHtml = (html) => sanitizeHtml(html).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+const htmlHasImage = (html) => /<img\b/i.test(html || '');
+
+function validateServiceForm(form, mode) {
+  const errors = {};
+  const nameError = nameViolation(form.name);
+  if (nameError) errors['svc-name'] = nameError;
+  if (mode === 'draft') return errors;
+
+  if (!form.icon) errors['svc-icon'] = '请上传 1:1 服务图标（JPG／PNG，≤2MB）';
+  if (!form.cover) errors['svc-cover'] = '请上传 16:9 服务主图（JPG／PNG，≤2MB）';
+  const category = form.categoryId ? categoryOf(form.categoryId) : undefined;
+  if (!form.categoryId) errors['svc-category'] = '请选择服务类型';
+  else if (!category || category.status !== 'ENABLED') errors['svc-category'] = '所选服务类型已停用，请改选启用类目';
+  const subtitle = (form.subtitle || '').trim();
+  if (!subtitle) errors['svc-subtitle'] = '请填写副标题';
+  else if (subtitle.length > 60) errors['svc-subtitle'] = '副标题不超过 60 字';
+  const spec = (form.specName || '').trim();
+  if (!spec) errors['svc-spec'] = '请填写规格名称';
+  else if (spec.length > 20) errors['svc-spec'] = '规格名称不超过 20 字';
+  if (!/^\d+$/.test((form.quantity || '').trim()) || Number(form.quantity) <= 0) errors['svc-quantity'] = '数量须为正整数';
+  if (UNIT_OPTIONS.indexOf(form.unit) < 0) errors['svc-unit'] = '请选择数量单位';
+  const priceText = (form.price || '').trim();
+  if (!priceText) errors['svc-price'] = '请输入含税单价';
+  else if (!/^\d+(\.\d+)?$/.test(priceText)) errors['svc-price'] = '请输入正确的金额（非负数字）';
+  else if ((priceText.split('.')[1] || '').length > 2) errors['svc-price'] = '含税单价最多保留两位小数';
+  else if (Number(priceText) < 1) errors['svc-price'] = '含税单价须不低于 1.00 元（对齐分账最小金额限制）';
+  const desc = (form.description || '').trim();
+  if (!desc) errors['svc-description'] = '请填写服务描述';
+  else if (desc.length > 500) errors['svc-description'] = '服务描述不超过 500 字';
+  if (!plainTextOfHtml(form.detailHtml).length && !htmlHasImage(form.detailHtml)) errors['svc-detail'] = '请填写详情富文本（需写明交付内容、交付周期与不包含内容）';
+  if (!form.agreement) errors['svc-agreement'] = '请上传服务协议 PDF（单份 ≤20MB）';
+  else if (!/\.pdf$/i.test(form.agreement.name) || form.agreement.mime !== 'application/pdf') errors['svc-agreement'] = '服务协议仅支持 PDF 文件';
+  else if (form.agreement.size <= 0 || form.agreement.size > 20 * 1024 * 1024) errors['svc-agreement'] = '服务协议不能为空且单份不超过 20MB';
+  return errors;
+}
+
+function serviceToForm(service) {
+  return {
+    name: service.name, icon: service.icon, cover: service.cover, categoryId: service.categoryId, subtitle: service.subtitle,
+    specName: service.specName, quantity: String(service.quantity), unit: service.unit, price: Number(service.price).toFixed(2),
+    description: service.description, detailHtml: service.detailHtml, agreement: service.agreement,
+  };
+}
+function blankForm() {
+  return {
+    name: '', icon: '', cover: '', categoryId: '', subtitle: '', specName: DEFAULT_SPEC_NAME, quantity: '1',
+    unit: '次', price: '', description: '', detailHtml: '', agreement: null,
+  };
+}
+function storedSubmitCheck(service) {
+  const errors = validateServiceForm(serviceToForm(service), 'submit');
+  const first = Object.keys(errors)[0];
+  return first ? { ok: false, message: errors[first] } : { ok: true };
+}
+
+const FIELD_ID = {
+  icon: 'svc-icon', cover: 'svc-cover', name: 'svc-name', categoryId: 'svc-category', subtitle: 'svc-subtitle',
+  specName: 'svc-spec', quantity: 'svc-quantity', unit: 'svc-unit', price: 'svc-price', description: 'svc-description',
+  detailHtml: 'svc-detail', agreement: 'svc-agreement',
+};
+
+function vendorServiceNotice(service) {
+  if (service.status === 'REJECTED') return service.rejectReason || '';
+  if (service.status === 'FORCE_OFFLINE') return service.forceOfflineReason || '';
+  return '';
+}
+
+const csvCell = (value) => {
+  const safe = /^[=+\-@\t\r\n]/.test(value) ? "'" + value : value;
+  return '"' + safe.replace(/"/g, '""') + '"';
+};
+function vendorServiceCsv(rows) {
+  const header = ['服务编码', '服务名称', '服务类型', 'SKU 规格', '数量单位', '含税单价', '已售单数', '当前状态', '更新时间', '审核/下架说明'];
+  const body = rows.map((service) => {
+    const category = categoryDisplay(service);
+    return [
+      service.code, service.name, category.name + (category.disabled ? '（已停用）' : ''), service.specName,
+      String(service.quantity) + service.unit, Number(service.price).toFixed(2),
+      service.soldCount === null ? '暂未获取' : String(service.soldCount), STATUS_META[service.status].label,
+      service.updatedAt, vendorServiceNotice(service) || '—',
+    ];
+  });
+  return [header, ...body].map((row) => row.map((cell) => csvCell(String(cell))).join(',')).join('\r\n');
+}
+
+/* ---------- 种子数据：个人服务商 12 条，覆盖 6 种状态 ---------- */
+const TONES = ['#2563eb', '#0d9488', '#7c3aed', '#d97706', '#16a34a', '#0891b2', '#db2777', '#4f46e5', '#b45309', '#9333ea', '#0f766e', '#be123c'];
+const SEED_DATES = ['2026-12-20 15:20', '2026-12-19 11:05', '2026-12-20 10:12', '2026-12-18 09:40', '2026-12-17 14:30', '2026-12-16 16:20', '2026-12-15 10:15', '2026-12-14 17:45', '2026-12-13 09:20', '2026-12-19 17:05', '2026-12-12 13:10', '2026-12-18 18:00'];
+const SEED_ROWS = [
+  { name: '面料成分检测报告代办', categoryId: 'CAT003', subtitle: 'CMA 资质实验室检测，5 个工作日出报告', price: 199, sold: null, status: 'DRAFT' },
+  { name: '服装打版与样衣制作', categoryId: 'CAT005', subtitle: '资深版师一对一沟通，按图打版并制作样衣', price: 880, sold: null, status: 'DRAFT' },
+  { name: '面料理化性能检测', categoryId: 'CAT003', subtitle: '涵盖缩水率、色牢度与强力等常规检测项目', price: 320, sold: null, status: 'PENDING' },
+  { name: '纺织品第三方验货服务', categoryId: 'CAT005', subtitle: '大货生产中期与尾期验货，出具图文验货报告', price: 560, sold: 38, status: 'ON_SALE', quantity: 2 },
+  { name: '服装工艺单优化咨询', categoryId: 'CAT005', subtitle: '优化工艺单结构与尺寸表，降低大货生产误差', price: 1200, sold: 12, status: 'ON_SALE', unit: '项' },
+  { name: '面料色牢度检测', categoryId: 'CAT003', subtitle: '耐水洗、耐摩擦、耐日晒色牢度单项检测', price: 260, sold: 56, status: 'ON_SALE' },
+  { name: '小单快反生产对接', categoryId: 'CAT001', subtitle: '小批量快反订单匹配工厂与产能，7 天起订', price: 99, sold: 124, status: 'ON_SALE', unit: '月' },
+  { name: '面辅料代采服务', categoryId: 'CAT001', subtitle: '按需寻源比价并协助验样，透明报价无差价', price: 600, sold: null, status: 'ON_SALE', quantity: 3 },
+  { name: '采购协同流程咨询', categoryId: 'CAT006', subtitle: '梳理采购协同节点，建立供应商评估标准', price: 450, sold: 7, status: 'ON_SALE', unit: '天' },
+  { name: '服装供应链优化方案', categoryId: 'CAT005', subtitle: '诊断供应链瓶颈并输出季度优化落地计划', price: 1500, sold: null, status: 'REJECTED', unit: '项', rejectReason: '服务详情描述与实际交付范围不一致，请补充交付周期与不包含内容后重新提交。' },
+  { name: '质检标准培训课程', categoryId: 'CAT003', subtitle: '2 小时线上培训，讲解常见面料质检标准', price: 399, sold: 15, status: 'OFF_SALE', quantity: 2 },
+  { name: '面料采购顾问年度服务', categoryId: 'CAT001', subtitle: '全年采购顾问支持，含季度市场行情分析', price: 2800, sold: 7, status: 'FORCE_OFFLINE', unit: '年', forceOfflineReason: '详情页含站外联系方式与引流内容，平台已强制下架，请删除违规信息并整改后重新提交审核。' },
+];
+
+function seedAudit(status, updatedAt, rejectReason, forceReason) {
+  const created = { time: '2026-12-08 10:00', action: '创建服务（草稿）', actor: ACTOR };
+  if (status === 'DRAFT') return [created, { time: updatedAt, action: '保存草稿', actor: ACTOR }];
+  if (status === 'PENDING') return [created, { time: updatedAt, action: '提交审核', actor: ACTOR }];
+  const events = [created, { time: '2026-12-10 14:00', action: '提交审核', actor: ACTOR }];
+  if (status === 'ON_SALE') events.push({ time: updatedAt, action: '审核通过并自动上架', actor: PLATFORM_REVIEWER });
+  if (status === 'REJECTED') events.push({ time: updatedAt, action: '审核驳回', actor: PLATFORM_REVIEWER, note: rejectReason });
+  if (status === 'OFF_SALE') {
+    events.push({ time: '2026-12-10 16:00', action: '审核通过并自动上架', actor: PLATFORM_REVIEWER });
+    events.push({ time: updatedAt, action: '服务商主动下架', actor: ACTOR });
+  }
+  if (status === 'FORCE_OFFLINE') {
+    events.push({ time: '2026-12-10 16:00', action: '审核通过并自动上架', actor: PLATFORM_REVIEWER });
+    events.push({ time: updatedAt, action: '平台强制下架', actor: PLATFORM_REVIEWER, note: forceReason });
+  }
+  return events;
+}
+
+function buildSeeds() {
+  return SEED_ROWS.map((row, index) => {
+    const category = categoryOf(row.categoryId);
+    const updatedAt = SEED_DATES[index] || '2026-12-10 10:00';
+    const name = row.name;
+    const detailHtml = '<h3>交付内容</h3><p>' + name + '：' + row.subtitle + '。服务商将在订单确认后与买家确认交付范围与时间安排。</p>' +
+      '<ul><li><strong>交付内容：</strong>按约定完成「' + name + '」并提交可验收的交付物；</li>' +
+      '<li><strong>交付周期：</strong>支付成功后 3—7 个工作日内启动，具体以双方确认为准；</li>' +
+      '<li><strong>不包含内容：</strong>不包含订单未列明的额外服务、样品及差旅费用。</li></ul>';
+    return {
+      id: 'PVS-' + String(index + 1).padStart(3, '0'),
+      code: 'VS20261210' + String(index + 1).padStart(4, '0'),
+      name,
+      icon: svgDataUrl(128, 128, TONES[index % TONES.length], name.slice(0, 1)),
+      cover: svgDataUrl(640, 360, TONES[index % TONES.length], name.slice(0, 2), '服务主图（演示）'),
+      categoryId: row.categoryId,
+      categoryName: category ? category.name : '其他服务',
+      subtitle: row.subtitle,
+      specName: row.spec || DEFAULT_SPEC_NAME,
+      quantity: row.quantity != null ? row.quantity : 1,
+      unit: row.unit || '次',
+      price: row.price,
+      description: name + '面向纺织服装企业及个人买家，' + row.subtitle + '。下单前请确认服务范围与交付周期，交付完成后由买家在订单内确认验收。',
+      detailHtml,
+      agreement: { name: name + '服务协议.pdf', size: 128 * 1024 + index * 2048, mime: 'application/pdf', demo: true },
+      soldCount: row.sold,
+      commissionRate: commissionRateFor(row.categoryId),
+      status: row.status,
+      createdAt: '2026-12-08 10:00',
+      updatedAt,
+      rejectReason: row.rejectReason,
+      forceOfflineReason: row.forceOfflineReason,
+      preSubmitStatus: row.status === 'PENDING' ? 'DRAFT' : undefined,
+      editedAfterForceOffline: false,
+      auditTrail: seedAudit(row.status, updatedAt, row.rejectReason, row.forceOfflineReason),
+    };
+  });
+}
+
+/* ============================================================
+ * 2. 图标（Lucide 线性风格，inline SVG）
+ * ============================================================ */
+const ICON_PATHS = {
+  search: <><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>,
+  plus: <><path d="M5 12h14" /><path d="M12 5v14" /></>,
+  download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></>,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronLeft: <path d="m15 18-6-6 6-6" />,
+  chevronRight: <path d="m9 18 6-6-6-6" />,
+  check: <path d="M20 6 9 17l-5-5" />,
+  x: <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>,
+  eye: <><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" /><circle cx="12" cy="12" r="3" /></>,
+  pencil: <><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.63l4.35-1.32a2 2 0 0 0 .83-.5z" /><path d="m15 5 4 4" /></>,
+  trash: <><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M10 11v6" /><path d="M14 11v6" /></>,
+  send: <><path d="M14.54 21.69a.5.5 0 0 0 .94-.02l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.02.94l7.93 3.18a2 2 0 0 1 1.11 1.11z" /><path d="m21.85 2.15-10.94 10.94" /></>,
+  undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>,
+  archive: <><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></>,
+  store: <><path d="M3 9l1.5-5h15L21 9" /><path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9" /><path d="M9 21v-6h6v6" /><path d="M3 9h18" /></>,
+  dashboard: <><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></>,
+  sparkles: <><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /></>,
+  clipboard: <><rect width="8" height="4" x="8" y="2" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="M9 12h6" /><path d="M9 17h4" /></>,
+  fileText: <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></>,
+  building: <><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18z" /><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" /><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" /><path d="M10 6h4" /><path d="M10 10h4" /><path d="M10 14h4" /></>,
+  briefcase: <><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /><rect width="20" height="14" x="2" y="6" rx="2" /></>,
+  users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
+  bell: <><path d="M10.27 21a2 2 0 0 0 3.46 0" /><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33" /></>,
+  alertCircle: <><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></>,
+  alertTriangle: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></>,
+  checkCircle: <><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></>,
+  info: <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>,
+  copy: <><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></>,
+  imagePlus: <><path d="M16 5h6" /><path d="M19 2v6" /><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5" /><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21" /><circle cx="9" cy="9" r="2" /></>,
+  upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" x2="12" y1="3" y2="15" /></>,
+  bold: <path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" />,
+  list: <><path d="M3 12h.01" /><path d="M3 18h.01" /><path d="M3 6h.01" /><path d="M8 12h13" /><path d="M8 18h13" /><path d="M8 6h13" /></>,
+  listOrdered: <><path d="M10 12h11" /><path d="M10 18h11" /><path d="M10 6h11" /><path d="M4 10h2" /><path d="M4 6h1v4" /><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" /></>,
+  rotateCcw: <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></>,
+  logOut: <><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></>,
+  user: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
+  calendar: <><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /></>,
+  menu: <><line x1="4" x2="20" y1="12" y2="12" /><line x1="4" x2="20" y1="6" y2="6" /><line x1="4" x2="20" y1="18" y2="18" /></>,
+  inbox: <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></>,
+  shieldCheck: <><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></>,
+  clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
+  fileUp: <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M12 12v6" /><path d="m15 15-3-3-3 3" /></>,
+};
+
+function Icon({ name, className }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className || 'h-4 w-4'} aria-hidden="true">
+      {ICON_PATHS[name] || null}
+    </svg>
+  );
+}
+
+/* ============================================================
+ * 3. UI 基础组件（shadcn/ui Zinc 风格）
+ * ============================================================ */
+const INPUT_CLS = 'w-full rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 shadow-sm transition-colors placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:bg-zinc-50 disabled:text-zinc-500';
+const inputSm = INPUT_CLS + ' h-8';
+
+function Button({ variant, size, className, children, ...props }) {
+  const base = 'inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45';
+  const sizes = { sm: 'h-8 px-3 text-xs', xs: 'h-6 px-1.5 text-[11px]', md: 'h-9 px-4 text-xs', icon: 'h-8 w-8' };
+  const variants = {
+    default: 'bg-zinc-900 text-white shadow-sm hover:bg-zinc-800 active:bg-zinc-950',
+    outline: 'border border-zinc-200 bg-white text-zinc-900 shadow-sm hover:bg-zinc-50 active:bg-zinc-100',
+    ghost: 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
+    destructive: 'bg-red-600 text-white shadow-sm hover:bg-red-700',
+    dangerOutline: 'border border-red-200 bg-white text-red-600 shadow-sm hover:bg-red-50',
+  };
+  return (
+    <button type="button" className={cx(base, sizes[size || 'sm'], variants[variant || 'default'], className)} {...props}>
+      {children}
+    </button>
+  );
+}
+
+function Field({ id, label, required, error, hint, children }) {
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-zinc-900">
+        {required ? <span className="mr-0.5 text-red-600">*</span> : null}{label}
+      </label>
+      {children}
+      <p className={cx('mt-1 min-h-[16px] text-[11px] leading-4', error ? 'text-red-600' : 'text-zinc-500')}>{error || hint}</p>
+    </div>
+  );
+}
+
+function StatusBadge({ status }) {
+  const meta = STATUS_META[status] || STATUS_META.DRAFT;
+  return (
+    <span className={cx('inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium', meta.cls)}>
+      <span className={cx('h-1.5 w-1.5 rounded-full', meta.dot)} />
+      {meta.label}
+    </span>
+  );
+}
+
+function Select({ id, value, onChange, options, placeholder, className, size, disabled }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  const current = options.find((o) => o.value === value);
+  return (
+    <div ref={ref} className={cx('relative', className)}>
+      <button
+        type="button" id={id} disabled={disabled} aria-haspopup="listbox" aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={cx('flex w-full items-center justify-between gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 text-left text-xs shadow-sm transition-colors hover:bg-zinc-50 focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 disabled:cursor-not-allowed disabled:bg-zinc-50 disabled:text-zinc-500', size === 'md' ? 'h-9' : 'h-8')}
+      >
+        <span className={cx('truncate', current ? 'text-zinc-900' : 'text-zinc-400')}>{current ? current.label : (placeholder || '请选择')}</span>
+        <Icon name="chevronDown" className={cx('h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open ? (
+        <div role="listbox" className="anim-pop thin-scroll absolute left-0 top-full z-50 mt-1 max-h-64 w-full min-w-[130px] overflow-y-auto rounded-md border border-zinc-200 bg-white p-1 shadow-lg">
+          {options.map((opt) => (
+            <button
+              key={opt.value} type="button" role="option" aria-selected={opt.value === value}
+              onClick={() => { onChange(opt.value); setOpen(false); }}
+              className={cx('flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors', opt.value === value ? 'bg-zinc-100 font-medium text-zinc-900' : 'text-zinc-700 hover:bg-zinc-100')}
+            >
+              <span className="truncate">{opt.label}</span>
+              {opt.value === value ? <Icon name="check" className="h-3.5 w-3.5 shrink-0 text-zinc-900" /> : null}
+            </button>
+          ))}
+          {!options.length ? <div className="px-2 py-3 text-center text-[11px] text-zinc-400">暂无可选项</div> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Dropdown({ trigger, children, align, width }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <div onClick={() => setOpen((o) => !o)}>{trigger(open)}</div>
+      {open ? (
+        <div className={cx('anim-pop absolute z-50 mt-1.5 rounded-md border border-zinc-200 bg-white p-1 shadow-lg', align === 'left' ? 'left-0' : 'right-0', width || 'w-56')}>
+          {typeof children === 'function' ? children(() => setOpen(false)) : children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DropdownItem({ icon, children, onClick, danger, className }) {
+  return (
+    <button
+      type="button" onClick={onClick}
+      className={cx('flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors', danger ? 'text-red-600 hover:bg-red-50' : 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900', className)}
+    >
+      {icon ? <Icon name={icon} className="h-3.5 w-3.5 shrink-0 opacity-70" /> : null}
+      <span className="flex-1 truncate">{children}</span>
+    </button>
+  );
+}
+
+function Dialog({ open, onClose, children, className }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  // 通过 Portal 挂到 body，避免被表格 sticky 单元格的 stacking context 困住
+  return ReactDOM.createPortal(
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[80] overflow-y-auto">
+      <div className="anim-fade fixed inset-0 bg-zinc-950/45 backdrop-blur-[1px]" onClick={onClose} />
+      <div className="relative flex min-h-full items-center justify-center p-4 sm:p-6">
+        <div className={cx('anim-pop relative z-10 w-full rounded-lg border border-zinc-200 bg-white p-5 shadow-xl', className || 'max-w-md')}>
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function Toasts({ toasts, onDismiss }) {
+  const icons = { success: 'checkCircle', warning: 'alertTriangle', default: 'info' };
+  const tones = { success: 'text-emerald-600', warning: 'text-amber-600', default: 'text-zinc-500' };
+  return (
+    <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+      {toasts.map((item) => {
+        const variant = item.variant || 'default';
+        return (
+          <div key={item.id} role="status" className="anim-toast pointer-events-auto flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg">
+            <Icon name={icons[variant]} className={cx('mt-px h-4 w-4 shrink-0', tones[variant])} />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold leading-5 text-zinc-900">{item.title}</p>
+              {item.description ? <p className="mt-0.5 text-[11px] leading-5 text-zinc-500">{item.description}</p> : null}
+            </div>
+            <button type="button" aria-label="关闭提示" onClick={() => onDismiss(item.id)} className="grid h-5 w-5 shrink-0 place-items-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700">
+              <Icon name="x" className="h-3 w-3" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ============================================================
+ * 4. 外壳：侧栏 / 顶栏 / 占位页
+ * ============================================================ */
+const SIDEBAR_MENU = [
+  { label: '个人概览', icon: 'dashboard' },
+  { label: '找布', icon: 'sparkles' },
+  { label: '我的需求', icon: 'clipboard' },
+  { label: '我的订单', icon: 'fileText' },
+  { label: '我的企业', icon: 'building' },
+  { label: '服务市场', icon: 'store', children: ['我的服务', '我的推荐', '全部服务'] },
+  { label: '服务管理', icon: 'briefcase', children: ['服务列表', '服务订单', '售后管理', '收款账户'] },
+  { label: '我的好友', icon: 'users', children: ['我的邀请', '好友列表'] },
+  { label: '设置', icon: 'settings' },
+];
+
+function Sidebar({ activeKey, onNavigate, mobileOpen, onCloseMobile, toast }) {
+  const [openGroups, setOpenGroups] = useState({ 服务管理: true });
+  const toggle = (label) => setOpenGroups((old) => ({ ...old, [label]: !old[label] }));
+  const isGroupActive = (entry) => entry.children && entry.children.indexOf(activeKey) >= 0;
+
+  return (
+    <>
+      {mobileOpen ? <div className="fixed inset-0 z-30 bg-zinc-950/40 lg:hidden" onClick={onCloseMobile} /> : null}
+      <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-zinc-200 bg-white transition-transform lg:translate-x-0', mobileOpen ? 'translate-x-0' : '-translate-x-full')}>
+        <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-200 px-4">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-zinc-900 text-sm font-bold text-white">布</div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold tracking-tight text-zinc-900">好布牛选</div>
+            <div className="truncate text-[10px] text-zinc-500">个人中心 · 服务商</div>
+          </div>
+        </div>
+
+        <nav className="thin-scroll flex-1 overflow-y-auto px-2 py-3" aria-label="个人中心菜单">
+          <ul className="space-y-0.5">
+            {SIDEBAR_MENU.map((entry) => {
+              const hasChildren = !!entry.children;
+              const expanded = hasChildren && !!openGroups[entry.label];
+              const groupActive = isGroupActive(entry);
+              const leafActive = !hasChildren && activeKey === entry.label;
+              return (
+                <li key={entry.label}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hasChildren) { toggle(entry.label); if (entry.label === '服务管理' && activeKey !== '服务列表') { /* 仅展开 */ } } else { onNavigate(entry.label); onCloseMobile(); }
+                    }}
+                    aria-expanded={hasChildren ? expanded : undefined}
+                    className={cx('flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors', leafActive || groupActive ? 'bg-zinc-100 font-medium text-zinc-900' : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900')}
+                  >
+                    <Icon name={entry.icon} className={cx('h-4 w-4 shrink-0', leafActive || groupActive ? 'text-zinc-900' : 'text-zinc-400')} />
+                    <span className="flex-1 truncate">{entry.label}</span>
+                    {hasChildren ? <Icon name="chevronDown" className={cx('h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform', expanded && 'rotate-180')} /> : null}
+                  </button>
+                  {hasChildren && expanded ? (
+                    <ul className="mb-1 mt-0.5 space-y-0.5 pl-4">
+                      {entry.children.map((child) => {
+                        const active = activeKey === child;
+                        return (
+                          <li key={child}>
+                            <button
+                              type="button"
+                              onClick={() => { onNavigate(child); onCloseMobile(); }}
+                              aria-current={active ? 'page' : undefined}
+                              className={cx('flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors', active ? 'bg-zinc-200/70 font-medium text-zinc-900' : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900')}
+                            >
+                              <span className={cx('h-1 w-1 shrink-0 rounded-full', active ? 'bg-zinc-900' : 'bg-zinc-300')} />
+                              <span className="flex-1 truncate">{child}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div className="shrink-0 border-t border-zinc-200 p-3">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-900">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />服务商服务包有效
+            </div>
+            <p className="mt-1 text-[10px] leading-4 text-zinc-500">有效期至 2027-12-23<br />剩余 365 天 · 个人服务商</p>
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-200">
+              <div className="h-full w-full rounded-full bg-zinc-900" />
+            </div>
+            <button
+              type="button"
+              onClick={() => toast('原型演示：续费服务包', { description: '续费入口在原工程的「服务市场 › 商品详情」。' })}
+              className="mt-2.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white text-[11px] font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-100"
+            >
+              <Icon name="sparkles" className="h-3 w-3" />续费服务包
+            </button>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+const NOTIFICATIONS = [
+  { id: 'n1', tone: 'success', title: '服务「纺织品第三方验货服务」审核通过并自动上架', time: '2026-12-18 09:40' },
+  { id: 'n2', tone: 'warning', title: '服务「服装供应链优化方案」被驳回，请修改后重新提交', time: '2026-12-19 17:05' },
+  { id: 'n3', tone: 'danger', title: '平台已强制下架「面料采购顾问年度服务」，请整改', time: '2026-12-18 18:00' },
+];
+
+function Topbar({ crumbs, onOpenMobile, toast, onResetDemo }) {
+  const [unread, setUnread] = useState(true);
+  const toneCls = { success: 'text-emerald-600', warning: 'text-amber-600', danger: 'text-red-600' };
+  const toneIcon = { success: 'checkCircle', warning: 'alertCircle', danger: 'alertTriangle' };
+
+  return (
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/95 px-4 backdrop-blur lg:px-6">
+      <button type="button" onClick={onOpenMobile} aria-label="打开菜单" className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-zinc-200 bg-white text-zinc-600 lg:hidden">
+        <Icon name="menu" className="h-4 w-4" />
+      </button>
+
+      <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1.5 text-xs">
+        {crumbs.map((crumb, index) => (
+          <React.Fragment key={crumb.label + index}>
+            {index > 0 ? <Icon name="chevronRight" className="h-3.5 w-3.5 shrink-0 text-zinc-300" /> : null}
+            <span className={cx('truncate', index === crumbs.length - 1 ? 'font-medium text-zinc-900' : 'text-zinc-500')}>{crumb.label}</span>
+          </React.Fragment>
+        ))}
+      </nav>
+
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <span className="hidden items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] text-zinc-600 sm:inline-flex">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />主体：个人服务商
+        </span>
+
+        <Dropdown
+          width="w-80"
+          trigger={(open) => (
+            <button type="button" aria-label="消息通知" className={cx('relative grid h-8 w-8 place-items-center rounded-md transition-colors', open ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900')}>
+              <Icon name="bell" className="h-4 w-4" />
+              {unread ? <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-red-500 ring-2 ring-white" /> : null}
+            </button>
+          )}
+        >
+          {(close) => (
+            <div>
+              <div className="flex items-center justify-between px-2 py-1.5">
+                <span className="text-xs font-semibold text-zinc-900">消息通知</span>
+                <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-900" onClick={() => { setUnread(false); toast('已全部标为已读', { description: '3 条审核与下架通知已读。', variant: 'success' }); close(); }}>全部标为已读</button>
+              </div>
+              <div className="my-1 h-px bg-zinc-100" />
+              <ul className="space-y-0.5">
+                {NOTIFICATIONS.map((n) => (
+                  <li key={n.id}>
+                    <button type="button" onClick={() => { close(); toast('原型演示：消息详情', { description: n.title }); }} className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left transition-colors hover:bg-zinc-50">
+                      <Icon name={toneIcon[n.tone]} className={cx('mt-0.5 h-3.5 w-3.5 shrink-0', toneCls[n.tone])} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[11px] leading-5 text-zinc-700">{n.title}</span>
+                        <span className="mt-0.5 block font-mono text-[10px] text-zinc-400">{n.time}</span>
+                      </span>
+                      {unread ? <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" /> : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Dropdown>
+
+        <div className="mx-0.5 hidden h-5 w-px bg-zinc-200 sm:block" />
+
+        <Dropdown
+          width="w-60"
+          trigger={(open) => (
+            <button type="button" className={cx('flex items-center gap-2 rounded-md px-1.5 py-1 transition-colors', open ? 'bg-zinc-100' : 'hover:bg-zinc-100')}>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-zinc-900 text-xs font-semibold text-white">林</span>
+              <span className="hidden text-left sm:block">
+                <span className="block text-xs font-medium leading-4 text-zinc-900">林晓雯</span>
+                <span className="block text-[10px] leading-4 text-zinc-500">138****8101</span>
+              </span>
+              <Icon name="chevronDown" className={cx('hidden h-3.5 w-3.5 text-zinc-400 transition-transform sm:block', open && 'rotate-180')} />
+            </button>
+          )}
+        >
+          {(close) => (
+            <div>
+              <div className="px-2 py-1.5">
+                <div className="text-xs font-semibold text-zinc-900">林晓雯</div>
+                <div className="mt-0.5 text-[11px] text-zinc-500">个人服务商 · 138****8101</div>
+              </div>
+              <div className="my-1 h-px bg-zinc-100" />
+              <DropdownItem icon="user" onClick={() => { close(); toast('原型演示：个人资料', { description: '该入口位于原工程「个人中心 › 设置 › 个人资料」。' }); }}>个人资料</DropdownItem>
+              <DropdownItem icon="settings" onClick={() => { close(); toast('原型演示：账号设置', { description: '该入口位于原工程「个人中心 › 设置」。' }); }}>账号设置</DropdownItem>
+              <DropdownItem icon="rotateCcw" onClick={() => { close(); onResetDemo(); }}>重置演示数据</DropdownItem>
+              <div className="my-1 h-px bg-zinc-100" />
+              <DropdownItem icon="logOut" danger onClick={() => { close(); toast('原型演示：退出登录', { description: '当前为单文件原型，不涉及真实会话。' }); }}>退出登录</DropdownItem>
+            </div>
+          )}
+        </Dropdown>
+      </div>
+    </header>
+  );
+}
+
+const PLACEHOLDER_DESC = {
+  服务订单: '服务订单（PRD 02）在完整工程中提供 7 态页签、脱敏查看与确认交付等能力，本单文件原型仅保留菜单入口占位。',
+  售后管理: '售后管理（PRD 03）在完整工程中提供 8 态页签、同意／拒绝退款与平台介入等能力，本单文件原型仅保留菜单入口占位。',
+  收款账户: '收款账户直接复用老系统既有进件与分账账户页面，本单文件原型不展开该子菜单。',
+};
+
+function PlaceholderPage({ label, onBack }) {
+  return (
+    <section className="rounded-lg border border-zinc-200 bg-white px-5 py-16 text-center">
+      <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-zinc-100 text-zinc-500">
+        <Icon name="inbox" className="h-6 w-6" />
+      </div>
+      <h1 className="mt-4 text-base font-semibold tracking-tight text-zinc-900">「{label}」不在本单文件原型范围内</h1>
+      <p className="mx-auto mt-2 max-w-xl text-xs leading-6 text-zinc-500">
+        {PLACEHOLDER_DESC[label] || '本单文件原型聚焦「服务管理 › 服务列表」完整交互链路（状态页签、多条件筛选与导出、新建／编辑抽屉、审核流转弹窗、详情与轨迹），其余模块仅保留菜单入口。'}
+      </p>
+      <Button className="mt-5" onClick={onBack}><Icon name="chevronLeft" className="h-3.5 w-3.5" />返回服务列表</Button>
+    </section>
+  );
+}
+
+/* ============================================================
+ * 5. 服务列表页
+ * ============================================================ */
+const EMPTY_FILTERS = { keyword: '', categoryId: '', from: '', to: '' };
+
+function ServiceActions({ service, layout, onView, onEdit, onSubmit, onWithdraw, onOffline, onDelete, toast }) {
+  const [confirm, setConfirm] = useState(null);
+  const editable = DELETABLE_STATUSES.indexOf(service.status) >= 0;
+  const detail = layout === 'detail';
+  const btnSize = detail ? 'sm' : 'xs';
+  const iconCls = 'h-3 w-3';
+
+  const trySubmit = () => {
+    if (service.status === 'FORCE_OFFLINE' && !service.editedAfterForceOffline) {
+      toast('该服务已被平台强制下架，请先编辑整改并保存后再提交审核', { variant: 'warning' });
+      return;
+    }
+    const check = storedSubmitCheck(service);
+    if (!check.ok) {
+      toast('暂不能提交审核', { description: check.message, variant: 'warning' });
+      return;
+    }
+    setConfirm('submit');
+  };
+
+  const runConfirm = () => {
+    const kind = confirm;
+    setConfirm(null);
+    if (kind === 'submit') onSubmit(service);
+    else if (kind === 'withdraw') onWithdraw(service);
+    else if (kind === 'offline') onOffline(service);
+    else if (kind === 'delete') onDelete(service);
+  };
+
+  const withdrawTarget = service.preSubmitStatus === 'DRAFT' ? '草稿' : '已下架';
+  const copy = confirm === 'submit'
+    ? { title: '提交审核', description: '确认将「' + service.name + '」提交平台审核？提交后服务进入「待审核」，平台审核通过后自动上架；审核期间可撤回。', ok: '确认提交', danger: false, icon: 'send' }
+    : confirm === 'withdraw'
+      ? { title: '撤回审核', description: '撤回后服务将回到提交前状态「' + withdrawTarget + '」，不再出现在平台待审核队列；可稍后重新提交审核。', ok: '确认撤回', danger: false, icon: 'undo' }
+      : confirm === 'offline'
+        ? { title: '下架服务', description: '下架后买家服务市场不可再新购，已支付订单不受影响；下架后可编辑并重新提交审核。', ok: '确认下架', danger: false, icon: 'archive' }
+        : { title: '删除服务', description: '确认删除「' + service.name + '」？删除后不可恢复，服务编码不复用；历史订单仍可查看下单快照。', ok: '确认删除', danger: true, icon: 'trash' };
+
+  return (
+    <>
+      <div className={cx('flex flex-wrap gap-1', detail && 'gap-2')}>
+        {!detail ? (
+          <Button size={btnSize} variant="outline" onClick={() => onView(service.id)}>查看</Button>
+        ) : null}
+        {editable ? (
+          <Button size={btnSize} variant="outline" onClick={() => onEdit(service.id)}>
+            {detail ? <Icon name="pencil" className={iconCls} /> : null}编辑
+          </Button>
+        ) : null}
+        {editable ? (
+          <Button size={btnSize} onClick={trySubmit} title="提交审核">
+            {detail ? <Icon name="send" className={iconCls} /> : null}提交审核
+          </Button>
+        ) : null}
+        {service.status === 'PENDING' ? (
+          <Button size={btnSize} variant="outline" onClick={() => setConfirm('withdraw')}>
+            {detail ? <Icon name="undo" className={iconCls} /> : null}撤回
+          </Button>
+        ) : null}
+        {service.status === 'ON_SALE' ? (
+          <Button size={btnSize} variant="outline" onClick={() => setConfirm('offline')}>
+            {detail ? <Icon name="archive" className={iconCls} /> : null}下架
+          </Button>
+        ) : null}
+        {editable ? (
+          <Button size={btnSize} variant="dangerOutline" onClick={() => setConfirm('delete')}>
+            {detail ? <Icon name="trash" className={iconCls} /> : null}删除
+          </Button>
+        ) : null}
+      </div>
+
+      <Dialog open={!!confirm} onClose={() => setConfirm(null)}>
+        <div className="flex items-start gap-3">
+          <div className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-full', copy.danger ? 'bg-red-50 text-red-600' : 'bg-zinc-100 text-zinc-800')}>
+            <Icon name={copy.icon} className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold text-zinc-900">{copy.title}</h2>
+            <p className="mt-1.5 text-xs leading-6 text-zinc-500">{copy.description}</p>
+          </div>
+        </div>
+        {confirm === 'submit' ? (
+          <p className="mt-4 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] leading-5 text-zinc-500">
+            服务编码：<span className="font-mono text-zinc-700">{service.code}</span>；服务类型：{categoryDisplay(service).name}；规格：{skuLine(service)}；含税单价：{formatMoney(service.price)}。
+          </p>
+        ) : null}
+        <footer className="mt-5 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setConfirm(null)}>取消</Button>
+          <Button variant={copy.danger ? 'destructive' : 'default'} onClick={runConfirm}>{copy.ok}</Button>
+        </footer>
+      </Dialog>
+    </>
+  );
+}
+
+function ServiceListPage({ services, listState, setListState, onNew, onView, onEdit, actions, toast }) {
+  const counts = useMemo(() => {
+    const result = { ALL: services.length };
+    STATUS_ORDER.forEach((st) => { result[st] = services.filter((s) => s.status === st).length; });
+    return result;
+  }, [services]);
+
+  const filtered = useMemo(() => {
+    const { applied, tab } = listState;
+    const keyword = (applied.keyword || '').trim().toLowerCase();
+    return services.filter((service) => {
+      if (tab !== 'ALL' && service.status !== tab) return false;
+      if (keyword && !(service.name.toLowerCase().indexOf(keyword) >= 0 || service.code.toLowerCase().indexOf(keyword) >= 0)) return false;
+      if (applied.categoryId && service.categoryId !== applied.categoryId) return false;
+      const day = service.updatedAt.slice(0, 10);
+      if (applied.from && day < applied.from) return false;
+      if (applied.to && day > applied.to) return false;
+      return true;
+    }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.code.localeCompare(a.code));
+  }, [services, listState]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(listState.page, totalPages);
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const draft = listState.draft;
+  const setDraft = (patch) => setListState((s) => ({ ...s, draft: { ...s.draft, ...patch } }));
+  const changeTab = (key) => setListState((s) => ({ ...s, tab: key, page: 1 }));
+  const search = () => setListState((s) => ({ ...s, applied: { ...s.draft, keyword: (s.draft.keyword || '').trim() }, page: 1 }));
+  const reset = () => setListState({ tab: 'ALL', draft: { ...EMPTY_FILTERS }, applied: { ...EMPTY_FILTERS }, page: 1 });
+  const exportRows = () => {
+    if (!filtered.length) {
+      toast('当前筛选下没有可导出的服务', { variant: 'warning' });
+      return;
+    }
+    const filename = '好布牛选-服务列表-' + compactDate(new Date()) + '.csv';
+    downloadText(filename, vendorServiceCsv(filtered));
+    toast('已导出当前筛选下 ' + filtered.length + ' 条服务', {
+      description: '字段：服务编码、服务名称、服务类型、SKU 规格、数量单位、含税单价、已售单数、当前状态、更新时间、审核/下架说明。',
+      variant: 'success',
+    });
+  };
+
+  const categoryOptions = [{ value: '', label: '全部' }].concat(
+    CATEGORIES.map((c) => ({ value: c.id, label: c.name + (c.status === 'DISABLED' ? '（已停用）' : '') }))
+  );
+
+  return (
+    <>
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-zinc-900">服务列表</h1>
+          <p className="mt-1 text-xs text-zinc-500">管理当前个人主体的第三方服务（3P）· 单 SKU · 提交审核通过后自动上架至服务市场</p>
+        </div>
+        <Button onClick={onNew}><Icon name="plus" className="h-3.5 w-3.5" />新建服务</Button>
+      </header>
+
+      <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm" aria-label="服务列表">
+        {/* 状态页签 */}
+        <div role="tablist" aria-label="服务状态" className="flex flex-wrap items-center gap-1 border-b border-zinc-200 px-3 pt-1">
+          {[{ key: 'ALL', label: '全部' }].concat(STATUS_ORDER.map((st) => ({ key: st, label: STATUS_META[st].label }))).map((tab) => {
+            const active = listState.tab === tab.key;
+            return (
+              <button
+                key={tab.key} type="button" role="tab" aria-selected={active}
+                onClick={() => changeTab(tab.key)}
+                className={cx('-mb-px whitespace-nowrap border-b-2 px-2.5 py-2 text-xs transition-colors', active ? 'border-zinc-900 font-semibold text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-900')}
+              >
+                {tab.label}<span className="ml-0.5 tabular-nums opacity-70">({counts[tab.key] || 0})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 筛选区：搜索、重置、导出同排紧跟筛选条件 */}
+        <form noValidate className="flex flex-wrap items-end gap-2.5 border-b border-zinc-200 bg-zinc-50/70 p-3" onSubmit={(e) => { e.preventDefault(); search(); }}>
+          <label className="flex w-[210px] flex-col gap-1 text-[11px] text-zinc-500">
+            <span>关键词</span>
+            <input
+              value={draft.keyword} maxLength={50} placeholder="服务名称／服务编码" aria-label="关键词"
+              className={inputSm}
+              onChange={(e) => setDraft({ keyword: e.target.value })}
+            />
+          </label>
+          <div className="flex w-[150px] flex-col gap-1 text-[11px] text-zinc-500">
+            <span>服务类型</span>
+            <Select
+              value={draft.categoryId} options={categoryOptions} onChange={(v) => setDraft({ categoryId: v })}
+              aria-label="服务类型"
+            />
+          </div>
+          <div className="flex flex-col gap-1 text-[11px] text-zinc-500">
+            <span>更新时间</span>
+            <div className="flex items-center gap-1.5">
+              <input type="date" aria-label="更新时间起" value={draft.from} className={inputSm + ' w-[132px]'} onChange={(e) => setDraft({ from: e.target.value })} />
+              <span className="text-[11px] text-zinc-400">至</span>
+              <input type="date" aria-label="更新时间止" value={draft.to} className={inputSm + ' w-[132px]'} onChange={(e) => setDraft({ to: e.target.value })} />
+            </div>
+          </div>
+          <div className="flex items-end gap-2">
+            <Button type="submit"><Icon name="search" className="h-3.5 w-3.5" />搜索</Button>
+            <Button variant="outline" onClick={reset}>重置</Button>
+            <Button variant="outline" onClick={exportRows}><Icon name="download" className="h-3.5 w-3.5" />导出</Button>
+          </div>
+        </form>
+
+        {!services.length ? (
+          <div className="px-5 py-16 text-center">
+            <Icon name="store" className="mx-auto h-8 w-8 text-zinc-300" />
+            <h2 className="mt-4 text-sm font-semibold text-zinc-900">暂无服务</h2>
+            <p className="mt-2 text-xs text-zinc-500">新建服务并提交平台审核，审核通过后自动上架至服务市场。</p>
+            <Button className="mt-5" onClick={onNew}><Icon name="plus" className="h-3.5 w-3.5" />新建服务</Button>
+          </div>
+        ) : !filtered.length ? (
+          <div className="px-5 py-16 text-center">
+            <Icon name="search" className="mx-auto h-8 w-8 text-zinc-300" />
+            <h2 className="mt-4 text-sm font-semibold text-zinc-900">未找到符合条件的服务</h2>
+            <p className="mt-2 text-xs text-zinc-500">可调整状态页签或筛选条件后重试。</p>
+            <Button className="mt-5" variant="outline" onClick={reset}>重置筛选</Button>
+          </div>
+        ) : (
+          <>
+            <div className="thin-scroll overflow-x-auto">
+              <table className="w-full min-w-[1120px] table-fixed text-left text-xs">
+                <thead className="border-b border-zinc-200 bg-zinc-50 text-zinc-500">
+                  <tr>
+                    <th scope="col" className="w-[200px] whitespace-nowrap px-3 py-2.5 font-medium">服务名称（编码）</th>
+                    <th scope="col" className="w-[86px] whitespace-nowrap px-3 py-2.5 font-medium">服务类型</th>
+                    <th scope="col" className="w-[116px] whitespace-nowrap px-3 py-2.5 text-right font-medium">SKU／价格</th>
+                    <th scope="col" className="w-[66px] whitespace-nowrap px-3 py-2.5 text-right font-medium">已售单数</th>
+                    <th scope="col" className="w-[96px] whitespace-nowrap px-3 py-2.5 font-medium">预计抽佣比例</th>
+                    <th scope="col" className="w-[98px] whitespace-nowrap px-3 py-2.5 font-medium">状态</th>
+                    <th scope="col" className="w-[118px] whitespace-nowrap px-3 py-2.5 font-medium">更新时间</th>
+                    <th scope="col" className="w-[116px] whitespace-nowrap px-3 py-2.5 font-medium">审核／下架说明</th>
+                    <th scope="col" className="sticky right-0 z-20 w-[216px] whitespace-nowrap border-l border-zinc-200 bg-zinc-50 px-2 py-2.5 font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {pageRows.map((service) => {
+                    const category = categoryDisplay(service);
+                    const notice = vendorServiceNotice(service);
+                    return (
+                      <tr key={service.id} className="group align-top transition-colors hover:bg-zinc-50">
+                        <td className="px-3 py-3">
+                          <div className="flex gap-2.5">
+                            <img src={service.icon} alt="" className="h-10 w-10 shrink-0 rounded-md border border-zinc-200 object-cover" />
+                            <div className="min-w-0">
+                              <button
+                                type="button" onClick={() => onView(service.id)} title={service.name}
+                                className="line-clamp-2 text-left text-xs font-medium leading-5 text-zinc-900 transition-colors hover:text-zinc-500 hover:underline"
+                              >
+                                {service.name}
+                              </button>
+                              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-zinc-400">
+                                <span className="font-mono">{service.code}</span>
+                                <button
+                                  type="button" aria-label={'复制服务编码 ' + service.code}
+                                  onClick={() => copyText(service.code, toast)}
+                                  className="shrink-0 whitespace-nowrap rounded border border-zinc-200 bg-white px-1 py-px text-[10px] text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900"
+                                >
+                                  复制
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-zinc-700">{category.name}</span>
+                            {category.disabled ? <span className="rounded border border-amber-200 bg-amber-50 px-1 py-px text-[10px] text-amber-700">已停用</span> : null}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <div className="font-mono text-xs font-semibold tabular-nums text-zinc-900">{formatMoney(service.price)}</div>
+                          <div className="mt-0.5 text-[10px] text-zinc-500">{skuLine(service)}</div>
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-zinc-700">
+                          {service.soldCount === null ? <span className="text-[10px] text-zinc-400">暂未获取</span> : service.soldCount}
+                        </td>
+                        <td className="px-3 py-3 font-mono tabular-nums text-zinc-700" title="预计抽佣比例仅供展示，实际以买家下单时快照为准">{formatPercent(commissionRateFor(service.categoryId))}</td>
+                        <td className="px-3 py-3"><StatusBadge status={service.status} /></td>
+                        <td className="whitespace-nowrap px-3 py-3 font-mono text-[10px] text-zinc-500">{service.updatedAt}</td>
+                        <td className="px-3 py-3">
+                          {notice ? (
+                            <span className={cx('block w-full truncate text-[11px]', service.status === 'FORCE_OFFLINE' ? 'text-red-600' : 'text-amber-600')} title={notice}>{notice}</span>
+                          ) : <span className="text-zinc-300">—</span>}
+                        </td>
+                        <td className="sticky right-0 z-10 border-l border-zinc-100 bg-white px-2 py-3 group-hover:bg-zinc-50">
+                          <ServiceActions
+                            service={service} layout="row"
+                            onView={onView} onEdit={onEdit}
+                            onSubmit={actions.submit} onWithdraw={actions.withdraw} onOffline={actions.offline} onDelete={actions.remove}
+                            toast={toast}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-3 py-2.5 text-[11px] text-zinc-500">
+              <span>共 {filtered.length} 条，每页 {PAGE_SIZE} 条 · 按更新时间倒序</span>
+              <div className="flex items-center gap-1.5">
+                <Button variant="outline" size="xs" className="h-7 px-2" disabled={safePage <= 1} onClick={() => setListState((s) => ({ ...s, page: safePage - 1 }))}>
+                  <Icon name="chevronLeft" className="h-3 w-3" />上一页
+                </Button>
+                <span className="px-1 tabular-nums">第 {safePage}／{totalPages} 页</span>
+                <Button variant="outline" size="xs" className="h-7 px-2" disabled={safePage >= totalPages} onClick={() => setListState((s) => ({ ...s, page: safePage + 1 }))}>
+                  下一页<Icon name="chevronRight" className="h-3 w-3" />
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+/* ============================================================
+ * 6. 新建 / 编辑服务抽屉（Sheet）
+ * ============================================================ */
+function ImageUploadField({ id, label, hint, value, aspect, error, onPick, onDemo, onRemove }) {
+  return (
+    <div>
+      <p className="mb-1.5 text-xs font-medium text-zinc-900"><span className="mr-0.5 text-red-600">*</span>{label}</p>
+      <div className="flex items-start gap-3">
+        <div className={cx('grid shrink-0 place-items-center overflow-hidden rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-zinc-400', aspect === 'square' ? 'h-20 w-20' : 'aspect-video w-36')}>
+          {value ? <img src={value} alt={label} className="h-full w-full object-cover" /> : <Icon name="imagePlus" className="h-5 w-5" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label htmlFor={id} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-50">
+              <Icon name="upload" className="h-3 w-3" />{value ? '重新上传' : '上传图片'}
+              <input
+                id={id} type="file" accept="image/jpeg,image/png" className="sr-only"
+                onChange={(e) => { onPick(e.target.files && e.target.files[0]); e.target.value = ''; }}
+              />
+            </label>
+            <Button size="xs" variant="ghost" onClick={onDemo}><Icon name="sparkles" className="h-3 w-3" />使用示例图</Button>
+            {value ? <Button size="xs" variant="ghost" className="text-zinc-500" onClick={onRemove}>移除</Button> : null}
+          </div>
+          <p className={cx('mt-1.5 text-[11px] leading-4', error ? 'text-red-600' : 'text-zinc-500')} aria-live="polite">{error || hint}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RichTextEditor({ id, value, onChange, onImageError }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el && el.innerHTML !== value) el.innerHTML = value || '';
+  }, [value]);
+
+  const sync = () => onChange(ref.current ? ref.current.innerHTML : '');
+  const exec = (command, arg) => {
+    if (ref.current) ref.current.focus();
+    try { document.execCommand(command, false, arg); } catch (e) { /* ignore */ }
+    sync();
+  };
+  const insertImage = (file) => {
+    if (!file) return;
+    if (['image/jpeg', 'image/png'].indexOf(file.type) < 0) { onImageError('仅支持 JPG／PNG 图片'); return; }
+    if (file.size > 2 * 1024 * 1024) { onImageError('单张图片不超过 2MB'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (ref.current) ref.current.focus();
+      try { document.execCommand('insertImage', false, String(reader.result)); } catch (e) { /* ignore */ }
+      onImageError('');
+      sync();
+    };
+    reader.readAsDataURL(file);
+  };
+  const fillSample = () => {
+    const html = '<h3>交付内容</h3><p>按订单约定完成服务交付，并提交可验收的书面／线上交付物。</p>' +
+      '<ul><li><strong>交付周期：</strong>支付成功后 3—7 个工作日内启动，具体时间以双方确认结果为准；</li>' +
+      '<li><strong>不包含内容：</strong>不包含未在订单中列明的额外服务、样品及差旅费用。</li></ul>';
+    if (ref.current) ref.current.innerHTML = html;
+    onChange(html);
+    onImageError('');
+  };
+
+  const toolCls = 'inline-flex h-6 items-center gap-1 rounded border border-zinc-200 bg-white px-2 text-[11px] text-zinc-700 transition-colors hover:border-zinc-400 hover:text-zinc-900';
+  return (
+    <div>
+      <div className="rounded-md border border-zinc-200 bg-white">
+        <div className="flex flex-wrap items-center gap-1 border-b border-zinc-200 bg-zinc-50 px-2 py-1.5">
+          <span className="mr-1 text-[10px] text-zinc-400">工具栏</span>
+          <button type="button" className={toolCls} title="加粗" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('bold')}><Icon name="bold" className="h-3 w-3" /></button>
+          <button type="button" className={toolCls} title="无序列表" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('insertUnorderedList')}><Icon name="list" className="h-3 w-3" />列表</button>
+          <button type="button" className={toolCls} title="有序列表" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('insertOrderedList')}><Icon name="listOrdered" className="h-3 w-3" />编号</button>
+          <label className={cx(toolCls, 'cursor-pointer')}>
+            <Icon name="imagePlus" className="h-3 w-3" />上传图片
+            <input type="file" accept="image/jpeg,image/png" className="sr-only" aria-label="上传详情图片" onChange={(e) => { insertImage(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+          </label>
+          <button type="button" className="ml-auto inline-flex h-6 items-center rounded border border-zinc-200 bg-white px-2 text-[11px] text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900" onClick={fillSample}>填入示例</button>
+        </div>
+        <div
+          id={id} ref={ref} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true"
+          data-placeholder="请填写交付内容、交付周期与不包含内容；支持加粗、列表、粘贴或上传图片…"
+          onInput={sync} onBlur={sync}
+          className="service-rich rt-editor thin-scroll min-h-[150px] max-h-[320px] overflow-y-auto px-3 py-2 text-xs leading-6"
+        />
+      </div>
+    </div>
+  );
+}
+
+function ServiceFormSheet({ serviceId, services, onClose, onSaved, toast }) {
+  const existing = serviceId ? services.find((s) => s.id === serviceId) : null;
+  const [form, setForm] = useState(() => (existing ? serviceToForm(existing) : blankForm()));
+  const [errors, setErrors] = useState({});
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const dialogOpenRef = useRef(false);
+  dialogOpenRef.current = confirmOpen;
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape' && !dialogOpenRef.current) onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const enabledCategories = CATEGORIES.filter((c) => c.status === 'ENABLED');
+  const currentCategory = form.categoryId ? categoryOf(form.categoryId) : null;
+  const currentDisabled = !!form.categoryId && (!currentCategory || currentCategory.status !== 'ENABLED');
+
+  const setField = (key, value) => {
+    setForm((old) => ({ ...old, [key]: value }));
+    setErrors((old) => {
+      const errId = FIELD_ID[key];
+      if (!old[errId]) return old;
+      const next = { ...old };
+      delete next[errId];
+      return next;
+    });
+  };
+  const setError = (id, message) => setErrors((old) => ({ ...old, [id]: message }));
+  const clearError = (id) => setErrors((old) => {
+    if (!old[id]) return old;
+    const next = { ...old };
+    delete next[id];
+    return next;
+  });
+
+  const readImage = (file, key) => {
+    const errId = key === 'icon' ? 'svc-icon' : 'svc-cover';
+    if (!file) { setField(key, ''); clearError(errId); return; }
+    if (['image/jpeg', 'image/png'].indexOf(file.type) < 0) { setError(errId, '仅支持 JPG／PNG 图片'); return; }
+    if (file.size > 2 * 1024 * 1024) { setError(errId, '图片大小不能超过 2MB'); return; }
+    const reader = new FileReader();
+    reader.onload = () => { setField(key, String(reader.result)); clearError(errId); };
+    reader.readAsDataURL(file);
+  };
+  const readAgreement = (file) => {
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) || (file.type && file.type !== 'application/pdf')) { setError('svc-agreement', '服务协议仅支持 PDF 文件'); return; }
+    if (file.size > 20 * 1024 * 1024) { setError('svc-agreement', '服务协议单份不超过 20MB'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setField('agreement', { name: file.name, size: file.size, mime: 'application/pdf', dataUrl: String(reader.result) });
+      clearError('svc-agreement');
+    };
+    reader.readAsDataURL(file);
+  };
+  const demoAgreement = () => {
+    const name = (form.name.trim() || '服务') + '服务协议.pdf';
+    setField('agreement', { name, size: 186400, mime: 'application/pdf', demo: true });
+    clearError('svc-agreement');
+  };
+
+  const scrollToError = (found) => {
+    const firstId = Object.keys(found)[0];
+    if (!firstId) return;
+    setTimeout(() => {
+      const el = document.getElementById(firstId);
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+      }
+    }, 50);
+  };
+
+  const handleSaveDraft = () => {
+    const found = validateServiceForm(form, 'draft');
+    setErrors(found);
+    if (Object.keys(found).length) {
+      scrollToError(found);
+      toast('请先填写服务名称', { description: Object.values(found)[0], variant: 'warning' });
+      return;
+    }
+    onSaved(form, 'draft', existing);
+  };
+  const handleSubmitClick = () => {
+    if (existing && existing.status === 'FORCE_OFFLINE' && !existing.editedAfterForceOffline && JSON.stringify(form) === JSON.stringify(serviceToForm(existing))) {
+      toast('请先编辑整改并保存后再提交审核', { description: '平台强制下架的服务必须至少保存一次编辑修改后，才允许重新提交审核。', variant: 'warning' });
+      return;
+    }
+    const found = validateServiceForm(form, 'submit');
+    setErrors(found);
+    if (Object.keys(found).length) {
+      scrollToError(found);
+      toast('请完善 ' + Object.keys(found).length + ' 项必填信息后再提交审核', { description: Object.values(found)[0], variant: 'warning' });
+      return;
+    }
+    setConfirmOpen(true);
+  };
+  const confirmSubmit = () => {
+    setConfirmOpen(false);
+    onSaved(form, 'submit', existing);
+  };
+
+  const fillDemo = () => {
+    const name = '大货面料全检服务';
+    setForm({
+      name,
+      icon: svgDataUrl(128, 128, '#2563eb', '检'),
+      cover: svgDataUrl(640, 360, '#0d9488', '大货', '服务主图（演示）'),
+      categoryId: 'CAT005',
+      subtitle: '到厂全检大货面料，按 AQL 2.5 出具图文验货报告',
+      specName: '标准版',
+      quantity: '1',
+      unit: '次',
+      price: '680.00',
+      description: '大货面料全检服务面向纺织服装企业及个人买家，到厂全检大货面料并按 AQL 2.5 标准出具图文验货报告。',
+      detailHtml: '<h3>交付内容</h3><p>按订单约定到大货生产现场完成全检，并提交可验收的图文验货报告。</p><ul><li><strong>交付周期：</strong>支付成功后 3—5 个工作日内启动，具体时间以双方确认结果为准；</li><li><strong>不包含内容：</strong>不包含未在订单中列明的额外服务、样品及差旅费用。</li></ul>',
+      agreement: { name: name + '服务协议.pdf', size: 186400, mime: 'application/pdf', demo: true },
+    });
+    setErrors({});
+    setImageError('');
+    toast('已填入示例数据', { description: '可直接点击「提交审核」体验全量校验与二次确认。', variant: 'success' });
+  };
+
+  const nameError = errors['svc-name'];
+  const errCls = ' border-red-300 focus:border-red-400 focus:ring-red-500/10';
+
+  return (
+    <div className="fixed inset-0 z-40">
+      <div className="anim-fade absolute inset-0 bg-zinc-950/45 backdrop-blur-[1px]" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label={existing ? '编辑服务' : '新建服务'} className="anim-sheet absolute right-0 top-0 flex h-full w-[780px] max-w-[96vw] flex-col border-l border-zinc-200 bg-white shadow-2xl">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-zinc-200 px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold tracking-tight text-zinc-900">{existing ? '编辑服务' : '新建服务'}</h2>
+              <span className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] text-zinc-500">单 SKU · 3P 服务</span>
+              {existing ? <span className="font-mono text-[10px] text-zinc-400">{existing.code}</span> : null}
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-500">10 字段最小表单；提交审核后由平台审核，审核通过后自动上架。保存草稿仅校验服务名称。</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {!existing ? (
+              <Button size="xs" variant="ghost" onClick={fillDemo}><Icon name="sparkles" className="h-3 w-3" />填入示例</Button>
+            ) : null}
+            <button type="button" aria-label="关闭抽屉" onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900">
+              <Icon name="x" className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        <div className="thin-scroll flex-1 overflow-y-auto bg-zinc-50/70 px-5 py-4">
+          {existing && existing.status === 'FORCE_OFFLINE' ? (
+            <p className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-5 text-red-700">
+              强制下架原因：{existing.forceOfflineReason || '—'}。请整改并保存修改后再重新提交审核。
+            </p>
+          ) : null}
+
+          <div className="space-y-4">
+            {/* 基础信息 */}
+            <section className="rounded-lg border border-zinc-200 bg-white" aria-label="基础信息">
+              <h3 className="flex items-center justify-between border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">
+                基础信息<span className="text-[10px] font-normal text-zinc-400">带 <span className="text-red-600">*</span> 为提交审核必填</span>
+              </h3>
+              <div className="space-y-3 p-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <ImageUploadField
+                    id="svc-icon" label="服务图标" hint="1:1，JPG／PNG，≤2MB"
+                    value={form.icon} aspect="square" error={errors['svc-icon']}
+                    onPick={(file) => readImage(file, 'icon')}
+                    onDemo={() => { setField('icon', svgDataUrl(128, 128, '#2563eb', form.name.trim().slice(0, 1) || '服')); clearError('svc-icon'); }}
+                    onRemove={() => readImage(undefined, 'icon')}
+                  />
+                  <ImageUploadField
+                    id="svc-cover" label="服务主图" hint="16:9，JPG／PNG，≤2MB，用于服务市场卡片与详情"
+                    value={form.cover} aspect="video" error={errors['svc-cover']}
+                    onPick={(file) => readImage(file, 'cover')}
+                    onDemo={() => { setField('cover', svgDataUrl(640, 360, '#0d9488', form.name.trim().slice(0, 2) || '服务', '服务主图（演示）')); clearError('svc-cover'); }}
+                    onRemove={() => readImage(undefined, 'cover')}
+                  />
+                </div>
+                <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+                  <Field id="svc-name" label="服务名称" required error={nameError} hint={form.name.length + '/40 字，不得包含站外引流联系方式或违规违禁词'}>
+                    <input
+                      id="svc-name" value={form.name} maxLength={40} placeholder="请输入服务名称"
+                      className={cx(INPUT_CLS, 'h-9', nameError && errCls)}
+                      onChange={(e) => setField('name', e.target.value)}
+                    />
+                  </Field>
+                  <Field id="svc-code" label="服务编码" hint="系统生成唯一编码，保存后只读不可改">
+                    <input id="svc-code" value={existing ? existing.code : '保存后自动生成（如 VS202612230001）'} disabled className={cx(INPUT_CLS, 'h-9 bg-zinc-50 font-mono text-[11px]')} />
+                  </Field>
+                  <Field
+                    id="svc-category" label="服务类型" required error={errors['svc-category']}
+                    hint={form.categoryId && currentCategory && !currentDisabled ? '当前类目预计抽佣比例：' + formatPercent(commissionRateFor(form.categoryId)) + '（实际以买家下单时快照为准）' : '仅可选择平台启用状态的服务类型'}
+                  >
+                    <Select
+                      id="svc-category" size="md" value={form.categoryId}
+                      onChange={(v) => setField('categoryId', v)}
+                      placeholder="请选择服务类型"
+                      options={(currentDisabled && form.categoryId
+                        ? [{ value: form.categoryId, label: (currentCategory ? currentCategory.name : '原服务类型') + '（已停用，请改选启用类目）' }]
+                        : []
+                      ).concat(enabledCategories.map((c) => ({ value: c.id, label: c.name })))}
+                    />
+                  </Field>
+                  <Field id="svc-subtitle" label="副标题" required error={errors['svc-subtitle']} hint={form.subtitle.length + '/60 字，一句话服务卖点'}>
+                    <input
+                      id="svc-subtitle" value={form.subtitle} maxLength={60} placeholder="一句话描述服务卖点"
+                      className={cx(INPUT_CLS, 'h-9', errors['svc-subtitle'] && errCls)}
+                      onChange={(e) => setField('subtitle', e.target.value)}
+                    />
+                  </Field>
+                </div>
+                {currentDisabled ? (
+                  <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-6 text-amber-800">
+                    服务类型「{currentCategory ? currentCategory.name : '原类目'}」已被平台停用：重新提交审核前必须改选其他启用类目。
+                  </p>
+                ) : null}
+              </div>
+            </section>
+
+            {/* SKU 定价 */}
+            <section className="rounded-lg border border-zinc-200 bg-white" aria-label="SKU 定价">
+              <h3 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">SKU 定价</h3>
+              <div className="p-4">
+                <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
+                  <Field id="svc-spec" label="规格名称" required error={errors['svc-spec']} hint="默认「标准版」，≤20 字；MVP 单 SKU">
+                    <input
+                      id="svc-spec" value={form.specName} maxLength={20} placeholder="标准版"
+                      className={cx(INPUT_CLS, 'h-9', errors['svc-spec'] && errCls)}
+                      onChange={(e) => setField('specName', e.target.value)}
+                    />
+                  </Field>
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium text-zinc-900"><span className="mr-0.5 text-red-600">*</span>数量与单位</p>
+                    <div className="flex gap-2">
+                      <input
+                        id="svc-quantity" type="text" inputMode="numeric" value={form.quantity} placeholder="正整数" aria-label="数量"
+                        className={cx(INPUT_CLS, 'h-9 w-20', (errors['svc-quantity'] || errors['svc-unit']) && errCls)}
+                        onChange={(e) => setField('quantity', e.target.value)}
+                      />
+                      <Select
+                        id="svc-unit" size="md" className="w-[86px]" value={form.unit}
+                        onChange={(v) => setField('unit', v)}
+                        options={UNIT_OPTIONS.map((u) => ({ value: u, label: u }))}
+                      />
+                    </div>
+                    <p className={cx('mt-1 min-h-[16px] text-[11px] leading-4', errors['svc-quantity'] || errors['svc-unit'] ? 'text-red-600' : 'text-zinc-500')}>
+                      {errors['svc-quantity'] || errors['svc-unit'] || '数量为正整数，单位可选次／月／年／天／项'}
+                    </p>
+                  </div>
+                  <Field id="svc-price" label="含税单价（元）" required error={errors['svc-price']} hint="≥ 1.00 元，最多两位小数（CNY）">
+                    <div className="relative">
+                      <span className="pointer-events-none absolute inset-y-0 left-2.5 grid place-items-center text-xs text-zinc-400">¥</span>
+                      <input
+                        id="svc-price" type="text" inputMode="decimal" value={form.price} placeholder="0.00"
+                        className={cx(INPUT_CLS, 'h-9 pl-6 text-right font-mono tabular-nums', errors['svc-price'] && errCls)}
+                        onChange={(e) => setField('price', e.target.value)}
+                      />
+                    </div>
+                  </Field>
+                </div>
+                <p className="rounded-md bg-zinc-50 px-3 py-2 text-[11px] leading-5 text-zinc-500">
+                  MVP 说明：3P 服务的数量与单位仅作为规格文案展示，不驱动系统服务期或按次核销状态机，全部 3P 订单统一走单次交付验收分账。
+                </p>
+              </div>
+            </section>
+
+            {/* 服务详情 */}
+            <section className="rounded-lg border border-zinc-200 bg-white" aria-label="服务详情">
+              <h3 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">服务详情</h3>
+              <div className="space-y-2 p-4">
+                <Field id="svc-description" label="服务描述" required error={errors['svc-description']} hint={form.description.length + '/500 字，简介与交付范围摘要'}>
+                  <textarea
+                    id="svc-description" rows={3} value={form.description} maxLength={500} placeholder="简介与交付范围摘要"
+                    className={cx(INPUT_CLS, 'py-2 leading-5', errors['svc-description'] && errCls)}
+                    onChange={(e) => setField('description', e.target.value)}
+                  />
+                </Field>
+                <Field id="svc-detail" label="详情富文本" required error={errors['svc-detail']} hint="支持文字、加粗／列表、粘贴或上传图片；需写明交付内容、交付周期与不包含内容">
+                  <RichTextEditor
+                    id="svc-detail" value={form.detailHtml}
+                    onChange={(html) => setField('detailHtml', html)}
+                    onImageError={setImageError}
+                  />
+                  {imageError ? <p className="mt-1 text-[11px] text-red-600">{imageError}</p> : null}
+                </Field>
+              </div>
+            </section>
+
+            {/* 服务协议 */}
+            <section className="rounded-lg border border-zinc-200 bg-white" aria-label="服务协议">
+              <h3 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">服务协议</h3>
+              <div className="p-4">
+                <p className="text-xs font-medium text-zinc-900"><span className="mr-0.5 text-red-600">*</span>上传服务协议</p>
+                <p className="mt-1 text-[11px] text-zinc-500">PDF，单份 ≤20MB；买家下单时必须勾选确认并留存快照。</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <label htmlFor="svc-agreement" className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-900 shadow-sm transition-colors hover:bg-zinc-50">
+                    <Icon name="fileUp" className="h-3 w-3" />{form.agreement ? '重新上传 PDF' : '上传 PDF 协议'}
+                    <input
+                      id="svc-agreement" type="file" accept="application/pdf,.pdf" className="sr-only"
+                      onChange={(e) => { readAgreement(e.target.files && e.target.files[0]); e.target.value = ''; }}
+                    />
+                  </label>
+                  <Button size="xs" variant="ghost" onClick={demoAgreement}><Icon name="sparkles" className="h-3 w-3" />使用示例协议</Button>
+                  {form.agreement ? (
+                    <>
+                      <span className="inline-flex max-w-full items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] text-zinc-700">
+                        <Icon name="fileText" className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                        <span className="truncate">{form.agreement.name}</span>
+                        <span className="shrink-0 text-zinc-400">{formatFileSize(form.agreement.size)}</span>
+                      </span>
+                      <Button size="xs" variant="ghost" className="text-zinc-500" onClick={() => setField('agreement', null)}><Icon name="x" className="h-3 w-3" />移除</Button>
+                    </>
+                  ) : null}
+                </div>
+                <p className={cx('mt-1 min-h-[16px] text-[11px] leading-4', errors['svc-agreement'] ? 'text-red-600' : 'text-zinc-500')} aria-live="polite">
+                  {errors['svc-agreement'] || '协议将随订单快照留存，用于后续交付出示与争议处理。'}
+                </p>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-200 bg-white px-5 py-3">
+          <span className="text-[11px] text-zinc-500">保存草稿仅校验服务名称；提交审核将全量校验全部必填项并二次确认。</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={onClose}>取消</Button>
+            <Button variant="outline" onClick={handleSaveDraft}>保存草稿</Button>
+            <Button onClick={handleSubmitClick}><Icon name="send" className="h-3.5 w-3.5" />提交审核</Button>
+          </div>
+        </footer>
+      </div>
+
+      <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
+        <div className="flex items-start gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-100 text-zinc-800">
+            <Icon name="send" className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold text-zinc-900">提交审核</h2>
+            <p className="mt-1.5 text-xs leading-6 text-zinc-500">
+              确认将「{form.name.trim() || '未命名服务'}」提交平台审核？提交后服务进入「待审核」，平台审核通过后自动上架并展示在服务市场；审核期间可在列表撤回。
+            </p>
+          </div>
+        </div>
+        <p className="mt-4 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] leading-5 text-zinc-500">
+          服务编码：{existing ? existing.code : '提交保存后自动生成'}；服务类型：{currentCategory ? currentCategory.name : '—'}；含税单价：{form.price ? formatMoney(Number(form.price)) : '¥0.00'}；规格：{(form.specName || DEFAULT_SPEC_NAME)} · {(form.quantity || '1') + form.unit}。
+        </p>
+        <footer className="mt-5 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setConfirmOpen(false)}>取消</Button>
+          <Button onClick={confirmSubmit}>确认提交</Button>
+        </footer>
+      </Dialog>
+    </div>
+  );
+}
+
+/* ============================================================
+ * 7. 服务详情页（只读）
+ * ============================================================ */
+function ServiceDetailPage({ service, onBack, onEdit, actions, toast }) {
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  if (!service) {
+    return (
+      <section className="rounded-lg border border-zinc-200 bg-white px-5 py-16 text-center">
+        <Icon name="alertCircle" className="mx-auto h-8 w-8 text-zinc-300" />
+        <h1 className="mt-4 text-base font-semibold text-zinc-900">页面不存在</h1>
+        <p className="mt-2 text-xs text-zinc-500">当前服务不存在或已删除，服务编码不复用；历史订单快照仍可在订单中查看。</p>
+        <Button className="mt-5" onClick={onBack}>返回服务列表</Button>
+      </section>
+    );
+  }
+
+  const category = categoryDisplay(service);
+  const notice = vendorServiceNotice(service);
+  const events = service.auditTrail.slice().sort((a, b) => b.time.localeCompare(a.time));
+
+  const downloadAgreement = () => {
+    const url = service.agreement.dataUrl || demoAgreementDataUrl(service.name);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = service.agreement.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast('服务协议已开始下载', { description: service.agreement.name, variant: 'success' });
+  };
+
+  const facts = [
+    ['服务类型', (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        {category.name}
+        {category.disabled ? <span className="rounded border border-amber-200 bg-amber-50 px-1 py-px text-[10px] text-amber-700">已停用</span> : null}
+      </span>
+    )],
+    ['副标题', service.subtitle],
+    ['SKU 规格', service.specName],
+    ['数量与单位', service.quantity + service.unit],
+    ['含税单价', <span className="font-mono font-semibold tabular-nums">{formatMoney(service.price)}</span>],
+    ['预计抽佣比例', <span className="font-mono tabular-nums">{formatPercent(commissionRateFor(service.categoryId))}</span>],
+    ['已售单数', service.soldCount === null ? '暂未获取' : service.soldCount + ' 单'],
+    ['服务编码', (
+      <span className="inline-flex items-center gap-1.5 font-mono">
+        {service.code}
+        <button type="button" onClick={() => copyText(service.code, toast)} className="rounded border border-zinc-200 px-1 py-px font-sans text-[10px] text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900">复制</button>
+      </span>
+    )],
+    ['创建时间', <span className="font-mono text-[11px]">{service.createdAt}</span>],
+    ['更新时间', <span className="font-mono text-[11px]">{service.updatedAt}</span>],
+  ];
+
+  return (
+    <>
+      <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-900">
+        <Icon name="chevronLeft" className="h-3.5 w-3.5" />返回服务列表
+      </button>
+
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="break-all text-lg font-semibold tracking-tight text-zinc-900">{service.name}</h1>
+            <StatusBadge status={service.status} />
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+            <span>服务编码：<span className="font-mono">{service.code}</span></span>
+            <button type="button" onClick={() => copyText(service.code, toast)} className="rounded border border-zinc-200 bg-white px-1 py-px text-[10px] text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-900">复制</button>
+            <span className="text-zinc-300">·</span>
+            <span>更新时间：<span className="font-mono">{service.updatedAt}</span></span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ServiceActions
+            service={service} layout="detail"
+            onView={() => {}}
+            onEdit={onEdit}
+            onSubmit={actions.submit} onWithdraw={actions.withdraw} onOffline={actions.offline} onDelete={actions.remove}
+            toast={toast}
+          />
+        </div>
+      </header>
+
+      {service.status === 'REJECTED' ? (
+        <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-6 text-red-700">审核驳回原因：{notice}。修改后可重新提交审核，不限次数。</p>
+      ) : null}
+      {service.status === 'FORCE_OFFLINE' ? (
+        <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-[11px] leading-6 text-red-700">
+          平台强制下架原因：{notice}。{service.editedAfterForceOffline ? '已完成整改保存，可重新提交审核。' : '需先编辑整改并保存修改后，才允许重新提交审核。'}
+        </p>
+      ) : null}
+      {category.disabled ? (
+        <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-6 text-amber-800">
+          服务类型「{category.name}」已在平台停用：可查看与下架；重新提交审核前需编辑改选其他启用类目。
+        </p>
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-4">
+          <section className="rounded-lg border border-zinc-200 bg-white shadow-sm" aria-label="基础与定价">
+            <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">基础与定价</h2>
+            <div className="p-4">
+              <div className="flex flex-wrap items-start gap-4">
+                <div>
+                  <p className="mb-1 text-[10px] text-zinc-500">服务图标（1:1）</p>
+                  <img src={service.icon} alt="服务图标" className="h-16 w-16 rounded-md border border-zinc-200 object-cover" />
+                </div>
+                <div>
+                  <p className="mb-1 text-[10px] text-zinc-500">服务主图（16:9）</p>
+                  <img src={service.cover} alt="服务主图" className="aspect-video w-44 rounded-md border border-zinc-200 object-cover" />
+                </div>
+              </div>
+              <dl className="mt-4 grid gap-x-6 gap-y-3 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+                {facts.map((fact) => (
+                  <div key={fact[0]}>
+                    <dt className="text-zinc-500">{fact[0]}</dt>
+                    <dd className="mt-0.5 break-words text-xs text-zinc-900">{fact[1]}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </section>
+
+          <section className="rounded-lg border border-zinc-200 bg-white shadow-sm" aria-label="描述与详情">
+            <h2 className="border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">描述与详情</h2>
+            <div className="space-y-4 p-4">
+              <div>
+                <p className="text-[11px] text-zinc-500">服务描述</p>
+                <p className="mt-1 whitespace-pre-wrap text-xs leading-6 text-zinc-800">{service.description}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-zinc-500">详情富文本</p>
+                <div className="service-rich mt-1 rounded-md border border-zinc-200 bg-zinc-50/60 px-3 py-2" dangerouslySetInnerHTML={{ __html: sanitizeHtml(service.detailHtml) }} />
+              </div>
+              <div>
+                <p className="text-[11px] text-zinc-500">服务协议</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 py-2">
+                  <Icon name="fileText" className="h-4 w-4 shrink-0 text-zinc-500" />
+                  <span className="min-w-0 flex-1 truncate text-xs text-zinc-900">{service.agreement.name}</span>
+                  <span className="shrink-0 text-[10px] text-zinc-400">{formatFileSize(service.agreement.size)} · PDF</span>
+                  <Button size="xs" variant="outline" className="h-7" onClick={() => setPreviewOpen(true)}><Icon name="eye" className="h-3 w-3" />在线预览</Button>
+                  <Button size="xs" variant="outline" className="h-7" onClick={downloadAgreement}><Icon name="download" className="h-3 w-3" />下载 PDF</Button>
+                </div>
+                <p className="mt-1 text-[10px] text-zinc-400">买家下单时必须勾选确认并留存协议版本快照。</p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <aside className="space-y-4">
+          <section className="rounded-lg border border-zinc-200 bg-white shadow-sm xl:sticky xl:top-[76px]" aria-label="审核与上下架轨迹">
+            <h2 className="flex items-center justify-between border-b border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-900">
+              审核与上下架轨迹<span className="text-[10px] font-normal text-zinc-400">倒序</span>
+            </h2>
+            <ol className="p-4">
+              {events.map((event, index) => {
+                const danger = event.action.indexOf('驳回') >= 0 || event.action.indexOf('强制下架') >= 0;
+                const ok = event.action.indexOf('通过') >= 0;
+                return (
+                  <li key={event.time + event.action + index} className="relative flex gap-3 pb-4 last:pb-0">
+                    <span className={cx('mt-1 h-2 w-2 shrink-0 rounded-full ring-2', danger ? 'bg-red-600 ring-red-100' : ok ? 'bg-emerald-600 ring-emerald-100' : 'bg-zinc-400 ring-zinc-200')} />
+                    {index < events.length - 1 ? <span className="absolute left-[3.5px] top-3 h-[calc(100%-8px)] w-px bg-zinc-200" /> : null}
+                    <div className="min-w-0 flex-1">
+                      <div className={cx('text-xs font-medium', danger ? 'text-red-700' : ok ? 'text-emerald-700' : 'text-zinc-900')}>{event.action}</div>
+                      <div className="mt-0.5 text-[10px] text-zinc-500"><span className="font-mono">{event.time}</span> · {event.actor}</div>
+                      {event.note ? (
+                        <div className={cx('mt-1 rounded border px-2 py-1 text-[11px] leading-5', danger ? 'border-red-200 bg-red-50 text-red-700' : 'border-zinc-200 bg-zinc-50 text-zinc-500')}>{event.note}</div>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+              {!events.length ? <li className="text-xs text-zinc-500">暂无审核记录</li> : null}
+            </ol>
+          </section>
+        </aside>
+      </div>
+
+      <Dialog open={previewOpen} onClose={() => setPreviewOpen(false)} className="max-h-[88vh] w-[720px] max-w-[94vw] overflow-y-auto">
+        <h2 className="pr-6 text-sm font-semibold text-zinc-900">{service.agreement.name}</h2>
+        <p className="mt-1 text-[11px] text-zinc-500">服务协议在线预览（{service.agreement.demo ? '示例协议' : '上传 PDF'}） · {formatFileSize(service.agreement.size)}</p>
+        {service.agreement.dataUrl ? (
+          <iframe title="服务协议预览" src={service.agreement.dataUrl} className="mt-3 h-[55vh] w-full rounded-md border border-zinc-200" />
+        ) : (
+          <div className="thin-scroll mt-3 max-h-[55vh] space-y-3 overflow-y-auto rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs leading-6 text-zinc-700">
+            <h3 className="text-center text-sm font-semibold text-zinc-900">{service.name}服务协议（示例）</h3>
+            <p>第一条 服务内容与交付：服务商应按订单快照及服务详情页约定完成交付，交付周期以双方确认结果为准。</p>
+            <p>第二条 验收与售后：买家在订单内确认验收；服务中可申请全额退款，待验收可申请全额或部分退款，具体以平台规则为准。</p>
+            <p>第三条 费用与抽佣：订单成交后按买家下单时的抽佣比例快照计算平台佣金，并按老系统既有规则完成分账。</p>
+            <p>第四条 其他：本协议为原型演示 PDF／文本，正式协议以买家下单时确认的版本快照为准。</p>
+          </div>
+        )}
+        <footer className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setPreviewOpen(false)}>关闭</Button>
+          <Button onClick={downloadAgreement}><Icon name="download" className="h-3.5 w-3.5" />下载 PDF</Button>
+        </footer>
+      </Dialog>
+    </>
+  );
+}
+
+/* ============================================================
+ * 8. 根组件 App
+ * ============================================================ */
+function App() {
+  const [services, setServices] = useState(buildSeeds);
+  const [page, setPage] = useState('list'); // list | detail | other
+  const [detailId, setDetailId] = useState(null);
+  const [otherLabel, setOtherLabel] = useState('');
+  const [listState, setListState] = useState({ tab: 'ALL', draft: { ...EMPTY_FILTERS }, applied: { ...EMPTY_FILTERS }, page: 1 });
+  const [sheet, setSheet] = useState({ open: false, id: null });
+  const [toasts, setToasts] = useState([]);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const toast = useCallback((title, options) => {
+    const opts = options || {};
+    const id = Date.now() + Math.random();
+    setToasts((old) => [...old, { id, title, description: opts.description, variant: opts.variant || 'default' }]);
+    setTimeout(() => setToasts((old) => old.filter((t) => t.id !== id)), opts.duration || 4600);
+  }, []);
+  const dismissToast = (id) => setToasts((old) => old.filter((t) => t.id !== id));
+
+  const goList = useCallback(() => { setPage('list'); setDetailId(null); window.scrollTo(0, 0); }, []);
+  const goDetail = (id) => { setDetailId(id); setPage('detail'); window.scrollTo(0, 0); };
+  const openNew = () => setSheet({ open: true, id: null });
+  const openEdit = (id) => setSheet({ open: true, id });
+  const closeSheet = useCallback(() => setSheet({ open: false, id: null }), []);
+
+  const resetDemo = () => {
+    setServices(buildSeeds());
+    setSheet({ open: false, id: null });
+    setListState({ tab: 'ALL', draft: { ...EMPTY_FILTERS }, applied: { ...EMPTY_FILTERS }, page: 1 });
+    goList();
+    toast('已重置演示数据', { description: '12 条服务种子已恢复为初始状态。', variant: 'success' });
+  };
+
+  /* ---------- 状态流转 ---------- */
+  const actions = useMemo(() => {
+    const patch = (id, updater) => setServices((list) => list.map((s) => (s.id === id ? updater(s) : s)));
+    const getService = (id) => services.find((s) => s.id === id);
+
+    const submit = (service) => {
+      const now = vendorNowText();
+      const pre = service.status === 'DRAFT' ? 'DRAFT' : 'OFF_SALE';
+      patch(service.id, (s) => ({
+        ...s, status: 'PENDING', preSubmitStatus: pre, updatedAt: now,
+        auditTrail: s.auditTrail.concat([{ time: now, action: '提交审核', actor: ACTOR }]),
+      }));
+      toast('已提交审核', { description: '服务进入「待审核」，平台审核通过后自动上架；审核期间可撤回。', variant: 'success' });
+    };
+    const withdraw = (service) => {
+      const now = vendorNowText();
+      const next = service.preSubmitStatus === 'DRAFT' ? 'DRAFT' : 'OFF_SALE';
+      patch(service.id, (s) => ({
+        ...s, status: next, preSubmitStatus: undefined, updatedAt: now,
+        auditTrail: s.auditTrail.concat([{ time: now, action: '撤回审核', actor: ACTOR }]),
+      }));
+      toast('已撤回审核', { description: '服务已回到提交前状态：' + STATUS_META[next].label, variant: 'success' });
+    };
+    const offline = (service) => {
+      const now = vendorNowText();
+      patch(service.id, (s) => ({
+        ...s, status: 'OFF_SALE', updatedAt: now,
+        auditTrail: s.auditTrail.concat([{ time: now, action: '服务商主动下架', actor: ACTOR }]),
+      }));
+      toast('服务已下架', { description: '买家服务市场不可再新购，已支付存量订单不受影响。', variant: 'success' });
+    };
+    const remove = (service) => {
+      setServices((list) => list.filter((s) => s.id !== service.id));
+      if (detailId === service.id) goList();
+      toast('服务已删除', { description: '逻辑软删除，服务编码不复用；历史订单仍可查看下单快照。', variant: 'success' });
+    };
+    return { submit, withdraw, offline, remove, getService };
+  }, [services, detailId, goList, toast]);
+
+  const handleSaved = (form, mode, existing) => {
+    const now = vendorNowText();
+    const cat = categoryOf(form.categoryId);
+    const payload = {
+      name: form.name.trim(), icon: form.icon, cover: form.cover,
+      categoryId: form.categoryId, categoryName: cat ? cat.name : '',
+      subtitle: form.subtitle.trim(), specName: form.specName.trim() || DEFAULT_SPEC_NAME,
+      quantity: Number(form.quantity) || 1, unit: form.unit, price: Number(form.price) || 0,
+      description: form.description.trim(), detailHtml: form.detailHtml, agreement: form.agreement,
+      updatedAt: now, commissionRate: commissionRateFor(form.categoryId),
+    };
+    if (!existing) {
+      const record = {
+        ...payload,
+        id: 'PVS-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
+        code: nextVendorCode(services, now),
+        soldCount: null,
+        status: mode === 'submit' ? 'PENDING' : 'DRAFT',
+        createdAt: now,
+        preSubmitStatus: mode === 'submit' ? 'DRAFT' : undefined,
+        editedAfterForceOffline: false,
+        auditTrail: [
+          { time: now, action: '创建服务（草稿）', actor: ACTOR },
+          { time: now, action: mode === 'submit' ? '提交审核' : '保存草稿', actor: ACTOR },
+        ],
+      };
+      setServices((list) => [record, ...list]);
+      toast(mode === 'submit' ? '已提交审核' : '草稿已保存', {
+        description: mode === 'submit'
+          ? '服务进入「待审核」，平台审核通过后自动上架；审核期间可在列表撤回。'
+          : '服务编码已生成并保持只读，可在服务列表继续编辑或提交审核。',
+        variant: 'success',
+      });
+    } else {
+      const willSubmit = mode === 'submit';
+      const nextStatus = willSubmit ? 'PENDING' : existing.status;
+      const action = willSubmit ? '提交审核' : (existing.status === 'DRAFT' ? '保存草稿' : '保存修改');
+      const preSubmitStatus = willSubmit ? (existing.status === 'DRAFT' ? 'DRAFT' : 'OFF_SALE') : existing.preSubmitStatus;
+      const edited = existing.status === 'FORCE_OFFLINE' ? true : existing.editedAfterForceOffline;
+      setServices((list) => list.map((s) => (s.id === existing.id ? {
+        ...s, ...payload, status: nextStatus, preSubmitStatus, editedAfterForceOffline: edited,
+        auditTrail: s.auditTrail.concat([{ time: now, action, actor: ACTOR }]),
+      } : s)));
+      toast(willSubmit ? '已提交审核' : (existing.status === 'DRAFT' ? '草稿已保存' : '修改已保存'), {
+        description: willSubmit
+          ? '服务进入「待审核」，平台审核通过后自动上架；审核期间可在列表撤回。'
+          : (existing.status === 'FORCE_OFFLINE' ? '已保存整改内容，可重新提交审核。' : '服务编码保持只读，可在服务列表继续编辑或提交审核。'),
+        variant: 'success',
+      });
+    }
+    closeSheet();
+    goList();
+  };
+
+  const onNavigate = (label) => {
+    if (label === '服务列表') { goList(); return; }
+    setOtherLabel(label);
+    setPage('other');
+    window.scrollTo(0, 0);
+  };
+
+  let crumbs = [{ label: '个人中心' }];
+  let docTitle = '服务列表';
+  if (page === 'detail') {
+    crumbs = crumbs.concat([{ label: '服务管理' }, { label: '服务详情' }]);
+    docTitle = '服务详情';
+  } else if (page === 'other') {
+    if (['服务订单', '售后管理', '收款账户'].indexOf(otherLabel) >= 0) crumbs.push({ label: '服务管理' });
+    crumbs.push({ label: otherLabel });
+    docTitle = otherLabel;
+  } else {
+    crumbs = crumbs.concat([{ label: '服务管理' }, { label: '服务列表' }]);
+  }
+  useEffect(() => { document.title = docTitle + ' · 好布牛选'; }, [docTitle]);
+
+  const activeKey = page === 'other' ? otherLabel : '服务列表';
+  const detailService = detailId ? services.find((s) => s.id === detailId) : null;
+
+  return (
+    <div className="min-h-screen bg-zinc-50 text-zinc-900">
+      <Sidebar activeKey={activeKey} onNavigate={onNavigate} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} toast={toast} />
+
+      <div className="lg:pl-60">
+        <Topbar crumbs={crumbs} onOpenMobile={() => setMobileOpen(true)} toast={toast} onResetDemo={resetDemo} />
+        <main className="mx-auto w-full max-w-[1440px] px-4 py-5 lg:px-6">
+          {page === 'list' ? (
+            <ServiceListPage
+              services={services} listState={listState} setListState={setListState}
+              onNew={openNew} onView={goDetail} onEdit={openEdit} actions={actions} toast={toast}
+            />
+          ) : page === 'detail' ? (
+            <ServiceDetailPage
+              service={detailService} onBack={goList} onEdit={openEdit} actions={actions} toast={toast}
+              key={detailId}
+            />
+          ) : (
+            <PlaceholderPage label={otherLabel} onBack={goList} />
+          )}
+        </main>
+      </div>
+
+      {sheet.open ? (
+        <ServiceFormSheet serviceId={sheet.id} services={services} onClose={closeSheet} onSaved={handleSaved} toast={toast} />
+      ) : null}
+
+      <Toasts toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
