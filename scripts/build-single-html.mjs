@@ -59,8 +59,8 @@ const bootstrapFor = (defRoute) => '<script>window.__HB_PURE_HTML__=true;'
   + 'if(!location.hash){if(h&&!/\\.html$/.test(p)&&!/\\/$/.test(p)&&p!=="/"&&p!=="/200.html"&&p!=="/404.html"&&p!=="/entry.html"&&p!=="/%E5%85%A5%E5%8F%A3.html"){try{history.replaceState({},"","/#"+p+location.search)}catch(e){}}else{try{history.replaceState({},"","#"+def)}catch(e){location.hash=def}}}'
   + '})();</script>'
 const buildHtml = (defRoute) => indexHtml
-  .replace(/<script[^>]*src="[^"]+\.js"[^>]*><\/script>/, bootstrapFor(defRoute) + '<script type="module">' + js + '</script>')
-  .replace(/<link[^>]*href="[^"]+\.css"[^>]*>/, '<style>' + css + '</style>')
+  .replace(/<script[^>]*src="[^"]+\.js"[^>]*><\/script>/, () => bootstrapFor(defRoute) + '<script type="module">' + js + '</script>')
+  .replace(/<link[^>]*href="[^"]+\.css"[^>]*>/, () => '<style>' + css + '</style>')
   .replace(/<script>if \("serviceWorker"[\s\S]*?<\/script>/i, '')
   .replace(/^<!doctype html>/i, '<!doctype html><meta charset="utf-8">')
 
