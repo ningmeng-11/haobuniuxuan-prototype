@@ -2,8 +2,8 @@
 
 在线访问：
 
-- 前台入口：**https://yuhang-1008611.github.io/haobuniuxuan-prototype/**（自动进入登录页）
-- 后台入口：**https://yuhang-1008611.github.io/haobuniuxuan-prototype/#/admin/login**
+- 前台入口：**https://ningmeng-11.github.io/haobuniuxuan-prototype/**（自动进入登录页）
+- 后台入口：**https://ningmeng-11.github.io/haobuniuxuan-prototype/#/admin/login**
 
 > 现货面料交易与智能服务平台「好布牛选」完整单文件可交互原型，覆盖买家前台、个人中心、企业中心、商家工作台与平台后台管理端。
 > 单文件、零构建、无外部资源依赖，双击 `index.html` 即可离线打开；公开仓库仅包含演示原型，不含 PRD、业务文档与工程源码。
